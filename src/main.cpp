@@ -760,8 +760,8 @@ void autonomous()
 	driveStraight(-26.5, 3500, 127, 135);
 	// chassis.moveToPose(-17, -26, 1000, 135, {.forwards = false}, false);
 	turnTo(270, 1000);
-	driveStraight(-18, 1500, 127, 270);
-	curveTo(-50, 3.68, 0, 4500, true, 127, 0.6, 8, 127);
+	driveStraight(-16, 1500, 127, 270);
+	curveTo(-55, 4, 0, 4500, true, 127, 0.35, 2, 127);
 }
 
 void opcontrol()
