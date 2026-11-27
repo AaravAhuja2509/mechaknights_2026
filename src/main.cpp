@@ -410,17 +410,40 @@ void turnTo(float heading, int timeoutMs, int maxSpeed = 127)
 // Note: within 7.5" of the target LemLib stops following the curve and just
 // turns to the final heading (fixed in 0.5.6). Keep that in mind on short curves.
 void curveTo(float x, float y, float heading, int timeoutMs,
-			 bool forwards = true, float maxSpeed = 127, float lead = 0.5,
-			 float drift = 8, float minSpeed = 0)
-{
-	waitForChassisIdle();
-	lemlib::MoveToPoseParams params;
-	params.forwards = forwards;
-	params.maxSpeed = maxSpeed;
-	params.lead = lead;
-	params.horizontalDrift = drift;
-	params.minSpeed = minSpeed;
-	chassis.moveToPose(x, y, heading, timeoutMs, params, false); // false = wait for it
+             bool forwards = true, float maxSpeed = 127,
+             float lead = 0.5, float drift = 8,
+             float minSpeed = 0) {
+
+    waitForChassisIdle();
+
+    lemlib::Pose p = chassis.getPose();
+
+    float dx = x - p.x;
+    float dy = y - p.y;
+
+    float bearing = lemlib::radToDeg(atan2(dx, dy));
+
+    printf("CURVE START: X %.2f Y %.2f H %.2f\n",
+           p.x, p.y, p.theta);
+
+    printf("TARGET: X %.2f Y %.2f H %.2f\n",
+           x, y, heading);
+
+    printf("TARGET BEARING: %.2f\n", bearing);
+
+    lemlib::MoveToPoseParams params;
+    params.forwards = forwards;
+    params.maxSpeed = maxSpeed;
+    params.lead = lead;
+    params.horizontalDrift = drift;
+    params.minSpeed = minSpeed;
+
+    chassis.moveToPose(x, y, heading, timeoutMs, params, false);
+
+    p = chassis.getPose();
+
+    printf("CURVE END: X %.2f Y %.2f H %.2f\n",
+           p.x, p.y, p.theta);
 }
 
 // ============================================================================
@@ -713,14 +736,19 @@ void autonomous()
 	lift.move_absolute(800, 200);
 	liftAuto = true;
 
-	turnRelative(56);
-	chassis.moveToPoint(-15, -16, 4000, {.forwards = false}, false); // back into it
+	
+	turnRelative(73);
 	claw.move(127);
 	intake.move(-127);
 
-	chassis.moveToPose(-7, -7, 0, 4000, {}, false); // forwards
+	driveStraight(-25, 2000, 127, 73); // forward to score
 	claw.move(0);
 	intake.move(0);
+
+	driveStraight(12, 1000, 127, 73); // back up
+	turnTo(0, 1000);
+
+	curveTo(-11, -37, 90, 5000, false, 127, 0.3F, 8.0F, 0.0F);
 }
 
 void opcontrol()
