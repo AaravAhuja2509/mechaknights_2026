@@ -410,40 +410,41 @@ void turnTo(float heading, int timeoutMs, int maxSpeed = 127)
 // Note: within 7.5" of the target LemLib stops following the curve and just
 // turns to the final heading (fixed in 0.5.6). Keep that in mind on short curves.
 void curveTo(float x, float y, float heading, int timeoutMs,
-             bool forwards = true, float maxSpeed = 127,
-             float lead = 0.5, float drift = 8,
-             float minSpeed = 0) {
+			 bool forwards = true, float maxSpeed = 127,
+			 float lead = 0.5, float drift = 8,
+			 float minSpeed = 0)
+{
 
-    waitForChassisIdle();
+	waitForChassisIdle();
 
-    lemlib::Pose p = chassis.getPose();
+	lemlib::Pose p = chassis.getPose();
 
-    float dx = x - p.x;
-    float dy = y - p.y;
+	float dx = x - p.x;
+	float dy = y - p.y;
 
-    float bearing = lemlib::radToDeg(atan2(dx, dy));
+	float bearing = lemlib::radToDeg(atan2(dx, dy));
 
-    printf("CURVE START: X %.2f Y %.2f H %.2f\n",
-           p.x, p.y, p.theta);
+	printf("CURVE START: X %.2f Y %.2f H %.2f\n",
+		   p.x, p.y, p.theta);
 
-    printf("TARGET: X %.2f Y %.2f H %.2f\n",
-           x, y, heading);
+	printf("TARGET: X %.2f Y %.2f H %.2f\n",
+		   x, y, heading);
 
-    printf("TARGET BEARING: %.2f\n", bearing);
+	printf("TARGET BEARING: %.2f\n", bearing);
 
-    lemlib::MoveToPoseParams params;
-    params.forwards = forwards;
-    params.maxSpeed = maxSpeed;
-    params.lead = lead;
-    params.horizontalDrift = drift;
-    params.minSpeed = minSpeed;
+	lemlib::MoveToPoseParams params;
+	params.forwards = forwards;
+	params.maxSpeed = maxSpeed;
+	params.lead = lead;
+	params.horizontalDrift = drift;
+	params.minSpeed = minSpeed;
 
-    chassis.moveToPose(x, y, heading, timeoutMs, params, false);
+	chassis.moveToPose(x, y, heading, timeoutMs, params, false);
 
-    p = chassis.getPose();
+	p = chassis.getPose();
 
-    printf("CURVE END: X %.2f Y %.2f H %.2f\n",
-           p.x, p.y, p.theta);
+	printf("CURVE END: X %.2f Y %.2f H %.2f\n",
+		   p.x, p.y, p.theta);
 }
 
 // ============================================================================
@@ -730,13 +731,12 @@ void autonomous()
 	chassis.setPose(0, 0, 0);
 
 	chassis.moveToPoint(0, -15, 2000, {.forwards = false}, false); // Forward 15"
-	chassis.moveToPoint(0, 0.5, 2000, {}, false);					   // Back into toggle
+	chassis.moveToPoint(0, 0.5, 2000, {}, false);				   // Back into toggle
 
 	wrist.toggle();
 	lift.move_absolute(800, 200);
 	liftAuto = true;
 
-	
 	turnRelative(72);
 	claw.move(127);
 	intake.move(-127);
@@ -750,17 +750,18 @@ void autonomous()
 
 	driveStraight(-30, 4500, 127, 0);
 	turnTo(90, 1000);
-	driveStraight(-34, 4500, 127, 90);
-	//driveStraight(-4, 750, 127, 90);
+	driveStraight(-16, 4500, 127, 90);
+	// driveStraight(-4, 750, 127, 90
 
-	turnTo(0,1000);
-	driveStraight(-36, 4500, 127, 180);
+	turnTo(180, 1000);
+	driveStraight(-18, 2500, 127, 180);
 	driveStraight(16, 2500, 127, 180);
-	turnTo(45, 1000);
-	driveStraight(-25, 4500, 127, 180);
-	//chassis.moveToPose(-17, -26, 1000, 135, {.forwards = false}, false);
-	turnTo(90, 1000);
+	turnTo(135, 1000);
+	driveStraight(-26.5, 3500, 127, 135);
+	// chassis.moveToPose(-17, -26, 1000, 135, {.forwards = false}, false);
+	turnTo(270, 1000);
 	driveStraight(-18, 1500, 127, 270);
+	curveTo(-50, 3.68, 0, 4500, true, 127, 0.6, 8, 127);
 }
 
 void opcontrol()
