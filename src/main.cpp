@@ -737,18 +737,30 @@ void autonomous()
 	liftAuto = true;
 
 	
-	turnRelative(73);
+	turnRelative(72);
 	claw.move(127);
 	intake.move(-127);
 
-	driveStraight(-25, 2000, 127, 73); // forward to score
+	driveStraight(-25, 1250, 127, 72); // forward to score
 	claw.move(0);
 	intake.move(0);
 
-	driveStraight(12, 1000, 127, 73); // back up
+	driveStraight(12, 1000, 127, 72); // back up
 	turnTo(0, 1000);
 
-	curveTo(-11, -37, 90, 5000, false, 127, 0.3F, 8.0F, 0.0F);
+	driveStraight(-30, 3000, 127, 0);
+	turnTo(90, 1000);
+	driveStraight(-10.5, 1500, 127, 90);
+
+	turnRelative(86);
+	driveStraight(-12, 1500, 127, 176);
+	driveStraight(10, 1000, 127, 176);
+	turnRelative(-45);
+
+	driveStraight(10, 500, 127, 150); // back up
+	chassis.moveToPoint(-17, -26, 1000, {.forwards = false}, false);
+	turnRelative(-120);
+	driveStraight(-15, 1000, 127, 270);
 }
 
 void opcontrol()
