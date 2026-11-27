@@ -729,8 +729,8 @@ void autonomous()
 {
 	chassis.setPose(0, 0, 0);
 
-	chassis.moveToPoint(0, -15, 2000, {.forwards = false}, false); // back up 15"
-	chassis.moveToPoint(0, 0, 2000, {}, false);					   // forward again
+	chassis.moveToPoint(0, -15, 2000, {.forwards = false}, false); // Forward 15"
+	chassis.moveToPoint(0, 0.5, 2000, {}, false);					   // Back into toggle
 
 	wrist.toggle();
 	lift.move_absolute(800, 200);
@@ -748,19 +748,19 @@ void autonomous()
 	driveStraight(12, 1000, 127, 72); // back up
 	turnTo(0, 1000);
 
-	driveStraight(-30, 3000, 127, 0);
+	driveStraight(-30, 4500, 127, 0);
 	turnTo(90, 1000);
-	driveStraight(-10.5, 1500, 127, 90);
+	driveStraight(-34, 4500, 127, 90);
+	//driveStraight(-4, 750, 127, 90);
 
-	turnRelative(86);
-	driveStraight(-12, 1500, 127, 176);
-	driveStraight(10, 1000, 127, 176);
-	turnRelative(-45);
-
-	driveStraight(10, 500, 127, 150); // back up
-	chassis.moveToPoint(-17, -26, 1000, {.forwards = false}, false);
-	turnRelative(-120);
-	driveStraight(-15, 1000, 127, 270);
+	turnTo(0,1000);
+	driveStraight(-36, 4500, 127, 180);
+	driveStraight(16, 2500, 127, 180);
+	turnTo(45, 1000);
+	driveStraight(-25, 4500, 127, 180);
+	//chassis.moveToPose(-17, -26, 1000, 135, {.forwards = false}, false);
+	turnTo(90, 1000);
+	driveStraight(-18, 1500, 127, 270);
 }
 
 void opcontrol()
