@@ -768,14 +768,15 @@ void autonomous()
 
 	for (int i = 0; i < 3; i++){
 		curveTo(-55, 4, 0, 4500, true, 127, 0.35, 2, 127);
-		curveTo(-50, -30, 0, 4500, false, 127, 0.35, 2, 127);
+		curveTo(-50, -40, 345, 4500, false, 127, 0.35, 2, 127);
 	}
-	chassis.moveToPose(-60, -34, 93, 2500, {.forwards = false}, false);
-	chassis.moveToPose(-50, -34, 267, 2500, {.forwards = false}, false);
+	chassis.moveToPose(-57.5, -50, 90, 2500, {.forwards = false}, false);
+	turnTo(270, 1000);
+	chassis.moveToPoint(-50, -50, 2500, {.forwards = false}, false);
 
 	driveStraight(10, 2500, 127, 270);
 	turnTo(315, 1000);
-	chassis.moveToPoint(-40, -40, 2500, {.forwards = false}, false);
+	chassis.moveToPoint(-70, -70, 2500, {.forwards = false}, false);
 }
 
 void opcontrol()
