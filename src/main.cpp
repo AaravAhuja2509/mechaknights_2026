@@ -781,9 +781,6 @@ void autonomous()
 
 void opcontrol()
 {
-	if (TUNING)
-		tuner();
-
 	while (true)
 	{
 		// ---- Drive: split arcade (left stick forward/back, right stick turns)
@@ -792,15 +789,15 @@ void opcontrol()
 		chassis.arcade(throttle, turn);
 
 		// ---- Wrist and lift presets
-		if (master.get_digital_new_press(DIGITAL_UP))
+		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_UP))
 		{
 			wrist.toggle();
 		}
-		if (master.get_digital_new_press(DIGITAL_DOWN))
+		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_DOWN))
 		{
 			wrist.toggle();
 		}
-		if (master.get_digital_new_press(DIGITAL_RIGHT))
+		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_RIGHT))
 		{
 			lift.move_absolute(LIFT_UP, 200);
 			wrist.toggle();
@@ -808,12 +805,12 @@ void opcontrol()
 		}
 
 		// ---- Claw and intake: R1 in, R2 out
-		if (master.get_digital(DIGITAL_R1))
+		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_R1))
 		{
 			claw.move(-127);
 			intake.move(127);
 		}
-		else if (master.get_digital(DIGITAL_R2))
+		else if (master.get_digital(pros::E_CONTROLLER_DIGITAL_R2))
 		{
 			claw.move(127);
 			intake.move(-127);
@@ -825,12 +822,12 @@ void opcontrol()
 		}
 
 		// ---- Lift: L1 up, L2 down, otherwise hold (unless a preset is moving it)
-		if (master.get_digital(DIGITAL_L1))
+		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_L1))
 		{
 			lift.move(127);
 			liftAuto = false;
 		}
-		else if (master.get_digital(DIGITAL_L2))
+		else if (master.get_digital(pros::E_CONTROLLER_DIGITAL_L2))
 		{
 			lift.move(-127);
 			liftAuto = false;
@@ -841,7 +838,7 @@ void opcontrol()
 		}
 
 		// ---- Clamp: A toggles
-		if (master.get_digital_new_press(DIGITAL_A))
+		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_A))
 		{
 			clamp.toggle();
 		}
