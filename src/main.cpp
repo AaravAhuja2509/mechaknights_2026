@@ -40,24 +40,31 @@
 // ============================================================================
 
 // ---- Drivetrain --------------------------------------------------------------
-pros::MotorGroup rightMotors({1, -2, 11}, pros::MotorGearset::green);
-pros::MotorGroup leftMotors({-12, 13, -15}, pros::MotorGearset::green);
+pros::MotorGroup rightMotors({6, 7, 8}, pros::MotorGearset::green);
+pros::MotorGroup leftMotors({-3, -4, -5}, pros::MotorGearset::green);
 
 const double DRIVE_WHEEL_DIAMETER = 3.25; // inches
 const double DRIVE_WHEEL_RPM = 333;		  // 200 rpm green motors geared up
 const double DRIVE_MOTOR_RPM = 200;		  // green motors
 const double TRACK_WIDTH = 15;			  // inches, left wheels to right wheels: MEASURE
 
+double prevX = 0.0, prevY = 0.0;
+
 // ---- Sensors -----------------------------------------------------------------
-pros::Imu imu(14);
+pros::Imu imu(16);
+//pros::Distance distance(12);
 
 // Vertical tracking wheel. CHECK THESE:
-//   port -16           use 16 if Y goes negative when you push the robot forward
+//   port 15           use -15 if Y goes negative when you push the robot forward
 //   TRACKING_DIAMETER  wheel diameter in inches
 //   TRACKING_OFFSET    inches sideways from the turning centre (negative = left)
 const double TRACKING_DIAMETER = 2;
 const double TRACKING_OFFSET = 0;
-pros::Rotation verticalEnc(-16);
+pros::Rotation verticalEnc(15);
+
+// Horizontal tracking wheel. CHECK THESE:
+//   port 14           use -14 if X goes negative when you push the robot forward
+pros::Rotation horizontalEnc(14);
 
 // ---- PID gains ---------------------------------------------------------------
 // Find these with the tuner (section 4), then copy the final numbers here.
@@ -80,16 +87,14 @@ const float STRAIGHT_I_LIMIT = 200;		  // cap on the stored I sum
 const float STRAIGHT_MAX_CORRECTION = 50; // max left/right difference, of 127
 
 // ---- Mechanisms --------------------------------------------------------------
-pros::adi::Pneumatics wrist('H', false);
-pros::Motor claw(8, pros::MotorGearset::green);
-pros::MotorGroup lift({5, -10}, pros::MotorGearset::blue);
-pros::Motor intake(7, pros::MotorGearset::green);
-pros::adi::Pneumatics clamp('A', false);
+pros::Motor claw(11, pros::MotorGearset::green);
+pros::MotorGroup slide({1, -10}, pros::MotorGearset::green);
+pros::Motor toggle(20);
 
-const double LIFT_UP = 555;
+const double slide_UP = 800;
 const double GEAR_RATIO = 6.0;
 const double CLAW_UP = 120 * GEAR_RATIO;
-bool liftAuto = false;
+bool slideAuto = false;
 
 pros::Controller master(pros::E_CONTROLLER_MASTER);
 
@@ -98,6 +103,7 @@ pros::Controller master(pros::E_CONTROLLER_MASTER);
 // ============================================================================
 
 lemlib::TrackingWheel verticalWheel(&verticalEnc, TRACKING_DIAMETER, TRACKING_OFFSET);
+lemlib::TrackingWheel horizontalWheel(&horizontalEnc, TRACKING_DIAMETER, TRACKING_OFFSET);
 
 lemlib::Drivetrain drivetrain(&leftMotors,			// left side
 							  &rightMotors,			// right side
@@ -110,7 +116,7 @@ lemlib::Drivetrain drivetrain(&leftMotors,			// left side
 // Odometry uses the vertical tracking wheel plus the IMU.
 lemlib::OdomSensors sensors(&verticalWheel, // vertical tracking wheel 1
 							nullptr,		// vertical tracking wheel 2
-							nullptr,		// horizontal tracking wheel 1
+							&horizontalWheel,		// horizontal tracking wheel 1
 							nullptr,		// horizontal tracking wheel 2
 							&imu);
 
@@ -526,7 +532,7 @@ void screenLoop()
 // When you're happy, copy the numbers into section 1 and set TUNING = false.
 // ============================================================================
 
-const bool TUNING = true;
+const bool TUNING = false;
 const float DRIVE_TEST_DIST = 50; // inches; make it negative to test backwards
 
 void autonomous(); // defined in section 6, used by the Y button
@@ -695,6 +701,45 @@ void turnRelative(float degrees)
 	chassis.turnToHeading(target, 1000, {}, false);
 }
 
+double speed()
+{
+    while (true)
+    {
+        lemlib::Pose pose = chassis.getPose();
+
+        double dx = pose.x - prevX;
+        double dy = pose.y - prevY;
+
+        double speed = sqrt(dx * dx + dy * dy) / 0.02;
+
+        prevX = pose.x;
+        prevY = pose.y;
+
+        pros::delay(20);
+		return speed;
+    }
+}
+
+/*void autograb(){
+	while (true){
+		if (distance.get_distance() <= 40)
+		{
+			if (!master.get_digital_new_press(DIGITAL_R2))
+			{
+				claw.move(speed() * 1.85);
+			}
+			else
+			{
+				claw.move(-72);
+				pros::delay(500);
+				claw.move(0);
+				pros::delay(2000);
+			}
+		}
+		pros::delay(20);
+	}
+}*/
+
 void initialize()
 {
 	pros::lcd::initialize();
@@ -705,15 +750,19 @@ void initialize()
 
 	claw.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
 	claw.tare_position();
-	lift.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
-	lift.tare_position();
+	slide.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+	slide.tare_position();
 	leftMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
 	rightMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
+
+	//pros::Task autograbTask(autograb);
 }
 
 void disabled() {}
 
-void competition_initialize() {}
+void competition_initialize() {
+
+}
 
 // Start with the robot facing "forward" = heading 0.
 // +Y is straight ahead of where the robot starts, +X is to its right.
@@ -733,25 +782,23 @@ void autonomous()
 	chassis.moveToPoint(0, -15, 2000, {.forwards = false}, false); // Forward 15"
 	chassis.moveToPoint(0, 0.5, 2000, {}, false);				   // Back into toggle
 
-	wrist.toggle();
-	lift.move_absolute(800, 200);
-	liftAuto = true;
+	
+	slide.move_absolute(800, 200);
+	slideAuto = true;
 
-	turnRelative(72);
+	turnRelative(70);
 	claw.move(127);
-	intake.move(-127);
 
-	driveStraight(-25, 1250, 127, 72); // forward to score	
+	driveStraight(-25, 1250, 127, 70); // forward to score
 	claw.move(0);
-	intake.move(0);
 
-	driveStraight(12, 1000, 127, 72); // back up
+	driveStraight(12, 1000, 127, 70); // back up
 	turnTo(0, 1000);
 
 	driveStraight(-30, 4500, 127, 0);
 	turnTo(90, 1000);
 	driveStraight(-16, 4500, 127, 90);
-	// driveStraight(-4, 750, 127, 90
+	// driveStraight(-4, 750, 127, 90);
 
 	turnTo(180, 1000);
 	driveStraight(-18, 2500, 127, 180);
@@ -763,12 +810,12 @@ void autonomous()
 	driveStraight(-16, 1500, 127, 270);
 	for (int i = 0; i < 2; i++){
 		curveTo(-55, 4, 0, 4500, true, 127, 0.35, 2, 127);
-		curveTo(-20, -20, 270, 4500, false, 127, 0.35, 2, 127);
+		curveTo(-26, -7, 270, 4500, false, 127, 0.35, 2, 127);
 	}
 
 	for (int i = 0; i < 3; i++){
 		curveTo(-55, 4, 0, 4500, true, 127, 0.35, 2, 127);
-		curveTo(-50, -40, 345, 4500, false, 127, 0.35, 2, 127);
+		curveTo(-45, -27, 348, 4500, false, 127, 0.35, 2, 127);
 	}
 	chassis.moveToPose(-57.5, -50, 90, 2500, {.forwards = false}, false);
 	turnTo(270, 1000);
@@ -781,72 +828,53 @@ void autonomous()
 
 void opcontrol()
 {
-	while (true)
-	{
-		// ---- Drive: split arcade (left stick forward/back, right stick turns)
-		int throttle = master.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
-		int turn = master.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
-		chassis.arcade(throttle, turn);
+    if (TUNING)
+        tuner();
 
-		// ---- Wrist and lift presets
-		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_UP))
-		{
-			wrist.toggle();
-		}
-		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_DOWN))
-		{
-			wrist.toggle();
-		}
-		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_RIGHT))
-		{
-			lift.move_absolute(LIFT_UP, 200);
-			wrist.toggle();
-			liftAuto = true;
-		}
+    while (true)
+    {
+        // ---- Drive: split arcade (left stick forward/back, right stick turns)
+        int throttle = master.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
+        int turn = master.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
+        chassis.arcade(throttle, turn);
 
-		// ---- Claw and intake: R1 in, R2 out
-		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_R1))
+        // ---- Claw and slide presets
+		if (master.get_digital(DIGITAL_A))
 		{
-			claw.move(-127);
-			intake.move(127);
-		}
-		else if (master.get_digital(pros::E_CONTROLLER_DIGITAL_R2))
-		{
-			claw.move(127);
-			intake.move(-127);
+			toggle.move_velocity(600);
 		}
 		else
 		{
+			toggle.move_velocity(0);
+		}
+
+		if (master.get_digital_new_press(DIGITAL_R1)){
+			claw.move(64);
+		}
+		if (master.get_digital_new_press(DIGITAL_R2)){
+			claw.move(-127);
+			pros::delay(750);
 			claw.move(0);
-			intake.move(0);
 		}
 
-		// ---- Lift: L1 up, L2 down, otherwise hold (unless a preset is moving it)
-		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_L1))
-		{
-			lift.move(127);
-			liftAuto = false;
-		}
-		else if (master.get_digital(pros::E_CONTROLLER_DIGITAL_L2))
-		{
-			lift.move(-127);
-			liftAuto = false;
-		}
-		else if (!liftAuto)
-		{
-			lift.move(0);
-		}
+        // ---- slide: L1 up, L2 down, otherwise hold (unless a preset is moving it)
+        if (master.get_digital(DIGITAL_L1))
+        {
+            slide.move(127);
+            slideAuto = false;
+        }
+        else if (master.get_digital(DIGITAL_L2))
+        {
+            slide.move(-127);
+            slideAuto = false;
+        }
+        else if (!slideAuto)
+        {
+            slide.move(0);
+        }
 
-		// ---- Clamp: A toggles
-		if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_A))
-		{
-			clamp.toggle();
-		}
 
-		pros::delay(10);
 
-		pros::lcd::print(0, "X: %f", chassis.getPose().x);
-		pros::lcd::print(1, "Y: %f", chassis.getPose().y);
-		pros::lcd::print(2, "H: %f", chassis.getPose().theta);
-	}
+        pros::delay(10);
+    }
 }
