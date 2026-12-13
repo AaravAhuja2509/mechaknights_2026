@@ -732,9 +732,10 @@ void turnRelative(float degrees)
 	turnTo(chassis.getPose().theta + degrees, 1000);
 }
 
+bool aug = false;
 void autograb()
 {
-	while (true)
+	while (aug)
 	{
 		if (distance.get_distance() <= 140)
 		{
@@ -793,21 +794,24 @@ void competition_initialize() {}
 // ============================================================================
 void autonomous()
 {
-	chassis.setPose(0, 0, 0);
+	chassis.setPose(0, 8, 0);
+	claw.move(127);
 
-	// ---- Start: back out, then back into the toggle
-	driveTo(0, -15, 2000, false);
-	driveTo(0, 0.5, 2000); // a bit past 0 so it presses into the toggle
+	toggle.move(127);
+	pros::delay(400);
+	toggle.move(0);
 
-	slide.move_absolute(slide_UP, 200);
+	slide.move_absolute(800, 200);
 	slideAuto = true;
 
 	// ---- Score the preload
-	turnTo(70, 1000);
-	claw.move(127);
-	driveTo(-23.5, -8.0, 1250, false); // backs in at heading 70 to score
+	turnTo(60, 1000);
+	driveTo(20, 24, 1250, true); // backs in at heading 60 to score
+	slide.move_absolute(400, 200);
+	claw.move(-80);
+	pros::delay(250);
 	claw.move(0);
-	driveTo(-12.2, -4.0, 1000); // pull back out
+	/*driveTo(-12.2, -4.0, 1000); // pull back out
 
 	// ---- Run to the far side
 	driveTo(-12.2, -34.0, 4500, false); // faces 0, backs down the field
@@ -838,7 +842,7 @@ void autonomous()
 	driveTo(-50, -50, 2500, false); // faces 270, backs right
 	driveTo(-60, -50, 2500);		// forward 10
 	turnTo(315, 1000);
-	chassis.moveToPoint(-70, -70, 2500, {.forwards = false}, false);
+	chassis.moveToPoint(-70, -70, 2500, {.forwards = false}, false);*/
 }
 
 int slideStage = 0;
