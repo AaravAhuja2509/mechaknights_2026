@@ -52,7 +52,7 @@ double prevX = 0.0, prevY = 0.0;
 
 // ---- Sensors -----------------------------------------------------------------
 pros::Imu imu(16);
-//pros::Distance distance(12);
+pros::Distance distance(12);
 
 // Vertical tracking wheel. CHECK THESE:
 //   port 15           use -15 if Y goes negative when you push the robot forward
@@ -88,7 +88,7 @@ const float STRAIGHT_MAX_CORRECTION = 50; // max left/right difference, of 127
 
 // ---- Mechanisms --------------------------------------------------------------
 pros::Motor claw(11, pros::MotorGearset::green);
-pros::MotorGroup slide({1, -10}, pros::MotorGearset::green);
+pros::MotorGroup slide({-1, 10}, pros::MotorGearset::green);
 pros::Motor toggle(20);
 
 const double slide_UP = 800;
@@ -293,6 +293,7 @@ StraightResult driveStraight(float inches, int timeoutMs, float maxSpeed = 127, 
 	float furthest = 0, prevForward = 0;
 	float along = 0, headErr = 0, distErr = inches;
 	bool timedOut = false;
+	int lc = 0;
 
 	while (true)
 	{
@@ -532,7 +533,7 @@ void screenLoop()
 // When you're happy, copy the numbers into section 1 and set TUNING = false.
 // ============================================================================
 
-const bool TUNING = false;
+const bool TUNING = true;
 const float DRIVE_TEST_DIST = 50; // inches; make it negative to test backwards
 
 void autonomous(); // defined in section 6, used by the Y button
@@ -720,17 +721,17 @@ double speed()
     }
 }
 
-/*void autograb(){
+void autograb(){
 	while (true){
-		if (distance.get_distance() <= 40)
+		if (distance.get_distance() <= 95)
 		{
 			if (!master.get_digital_new_press(DIGITAL_R2))
 			{
-				claw.move(speed() * 1.85);
+				claw.move(64);
 			}
 			else
 			{
-				claw.move(-72);
+				claw.move(-80);
 				pros::delay(500);
 				claw.move(0);
 				pros::delay(2000);
@@ -738,7 +739,7 @@ double speed()
 		}
 		pros::delay(20);
 	}
-}*/
+}
 
 void initialize()
 {
@@ -755,7 +756,8 @@ void initialize()
 	leftMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
 	rightMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
 
-	//pros::Task autograbTask(autograb);
+	pros::Task autograbTask(autograb);
+	//pros::Task speedTask(speed);
 }
 
 void disabled() {}
@@ -826,6 +828,7 @@ void autonomous()
 	chassis.moveToPoint(-70, -70, 2500, {.forwards = false}, false);
 }
 
+int slideStage = 0;
 void opcontrol()
 {
     if (TUNING)
@@ -852,8 +855,8 @@ void opcontrol()
 			claw.move(64);
 		}
 		if (master.get_digital_new_press(DIGITAL_R2)){
-			claw.move(-127);
-			pros::delay(750);
+			claw.move(-80);
+			pros::delay(500);
 			claw.move(0);
 		}
 
@@ -873,8 +876,37 @@ void opcontrol()
             slide.move(0);
         }
 
+		if (master.get_digital_new_press(DIGITAL_B)){
+			turnRelative(180);
+		}
+		
+		if (master.get_digital_new_press(DIGITAL_UP)) {
+    		slideStage++;
 
+    		if (slideStage == 1) {
+        		slide.move_absolute(400, 600);
+        		slideAuto = true;
+    		}
+    		else if (slideStage == 2) {
+        		slide.move_absolute(900, 600);
+        		slideAuto = true;
+    		}
+    		else if (slideStage == 3) {
+        		slide.move_absolute(1800, 600);
+        		slideAuto = true;
+    		}
+    		else if (slideStage == 4) {
+        		slide.move_absolute(2300, 600);
+        		slideAuto = true;
+    		}
+    		else {
+        		slideStage = 4;
+   			}
+		}
 
+		if (master.get_digital_new_press(DIGITAL_DOWN)) {
+			slide.move_absolute(0, 600);
+		}
         pros::delay(10);
     }
 }
