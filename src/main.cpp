@@ -10,32 +10,33 @@
 #include <new> // needed by applyGains (rebuilds LemLib's PID objects)
 
 // ============================================================================
+// WHAT CHANGED IN THIS VERSION (2 tracking wheels, 4 omni drive wheels)
+//   - Two tracking wheels: vertical (offset 0) + horizontal (offset -1).
+//     Each wheel now has its own offset (before, both shared one number).
+//   - Ports: IMU 16, distance sensor 2, vertical wheel 15, horizontal wheel 14.
+//   - Autograb closes the claw when something is within 140 mm.
+//   - New driveTo(x, y): turn to face a field point, then driveStraight to it.
+//     The auton now drives to field points instead of chained distances, so
+//     a small miss on one move gets corrected on the next one.
+//   - Brain line 2 shows both tracking wheels; section 5 has odometry checks.
+//   - Slide DOWN preset now also resets the UP step count.
+//   - Read "TUNING ORDER" in section 5 before retuning.
+// ============================================================================
+
+// ============================================================================
 // HOW THE THREE PID CONTROLLERS WORK TOGETHER
 //
 //   Lateral PID         distance left to drive (inches)  -> forward/back power
 //   Angular PID         heading error for a TURN (deg)   -> turning power
 //   Straight heading    heading error while DRIVING      -> left/right difference
 //
-// Turns (and curved moves such as moveToPoint / moveToPose) are still run by
-// LemLib, using LemLib's lateral and angular PIDs.
-//
-// Straight drives use driveStraight() below instead of moveToPoint. It runs one
-// loop that does both jobs itself:
-//     forward power = lateral PID (same lP lI lD gains as LemLib's)
-//     correction    = straight heading PID (its own sP sI sD gains)
-//     left  motors  = forward + correction
-//     right motors  = forward - correction
-// Only this loop writes to the drive motors while it runs, so nothing fights it.
-// LemLib's odometry task keeps running in the background the whole time; it
-// only reads sensors, it never drives motors.
-//
-// Why not a background heading task on top of moveToPoint? LemLib's motion
-// sets the drive motors every 10 ms with no way to add a correction, so a second
-// task would just overwrite (or be overwritten by) LemLib. Two writers = jitter.
+// Turns (and curved moves such as moveToPoint / moveToPose) are run by LemLib.
+// Straight drives use driveStraight(): one loop doing lateral PID + heading
+// hold, and it is the only thing writing to the drive motors while it runs.
 // ============================================================================
 
 // ============================================================================
-// 1. ROBOT SETTING
+// 1. ROBOT SETTINGS
 //    Change numbers here, not further down.
 // ============================================================================
 
@@ -46,30 +47,32 @@ pros::MotorGroup leftMotors({-3, -4, -5}, pros::MotorGearset::green);
 const double DRIVE_WHEEL_DIAMETER = 3.25; // inches
 const double DRIVE_WHEEL_RPM = 333;		  // 200 rpm green motors geared up
 const double DRIVE_MOTOR_RPM = 200;		  // green motors
-const double TRACK_WIDTH = 15;			  // inches, left wheels to right wheels: MEASURE
-
-double prevX = 0.0, prevY = 0.0;
+const double TRACK_WIDTH = 12;			  // inches, centre of left wheels to centre of right wheels
+const float HORIZONTAL_DRIFT = 2;		  // 2 = every drive wheel is an omni (LemLib's value for that)
 
 // ---- Sensors -----------------------------------------------------------------
 pros::Imu imu(16);
-pros::Distance distance(12);
+pros::Distance distance(2);
 
-// Vertical tracking wheel. CHECK THESE:
-//   port 15           use -15 if Y goes negative when you push the robot forward
-//   TRACKING_DIAMETER  wheel diameter in inches
-//   TRACKING_OFFSET    inches sideways from the turning centre (negative = left)
-const double TRACKING_DIAMETER = 2;
-const double TRACKING_OFFSET = 0;
-pros::Rotation verticalEnc(15);
+// Tracking wheels. LemLib's offset = how far the wheel is from the turning centre:
+//   vertical wheel   (measures forward/back, gives Y):  sideways offset, negative = left
+//   horizontal wheel (measures sideways, gives X):      forward/back offset, negative = behind
+// A VEX "2 inch" omni really rolls at 2.125" (lemlib::Omniwheel::NEW_2).
+// Check it with the push test in section 5 and change it if the 48" push is off.
+const float TRACKING_DIAMETER = lemlib::Omniwheel::NEW_2; // 2.125
+const float VERTICAL_OFFSET = 0;						  // "y wheel" offset
+const float HORIZONTAL_OFFSET = -1;						  // "x wheel" offset
 
-// Horizontal tracking wheel. CHECK THESE:
-//   port 14           use -14 if X goes negative when you push the robot forward
+// Vertical wheel: use -15 if Y goes DOWN when you push the robot forward.
+pros::Rotation verticalEnc(-15);
+// Horizontal wheel: use -14 if X goes DOWN when you push the robot to the RIGHT.
 pros::Rotation horizontalEnc(14);
 
-// ---- PID gains ---------------------------------------------------------------
-// Find these with the tuner (section 4), then copy the final numbers here.
+// ---- PID gains---------------------------------------------------------------
+// Starting points = your last tuned numbers (same motors and gearing).
+// Retune them with the tuner (section 5), then copy the final numbers here.
 const float DRIVE_KP = 8, DRIVE_KI = 0.05, DRIVE_KD = 10;
-const float TURN_KP = 2.5, TURN_KI = 0.05, TURN_KD = 15.5;
+const float TURN_KP = 2.7, TURN_KI = 0.00, TURN_KD = 15.5;
 const float STRAIGHT_KP = 3, STRAIGHT_KI = 0, STRAIGHT_KD = 10; // heading hold while driving
 
 // ---- Shared drive settings ---------------------------------------------------
@@ -102,22 +105,23 @@ pros::Controller master(pros::E_CONTROLLER_MASTER);
 // 2. LEMLIB SETUP
 // ============================================================================
 
-lemlib::TrackingWheel verticalWheel(&verticalEnc, TRACKING_DIAMETER, TRACKING_OFFSET);
-lemlib::TrackingWheel horizontalWheel(&horizontalEnc, TRACKING_DIAMETER, TRACKING_OFFSET);
+lemlib::TrackingWheel verticalWheel(&verticalEnc, TRACKING_DIAMETER, VERTICAL_OFFSET);
+lemlib::TrackingWheel horizontalWheel(&horizontalEnc, TRACKING_DIAMETER, HORIZONTAL_OFFSET);
 
 lemlib::Drivetrain drivetrain(&leftMotors,			// left side
 							  &rightMotors,			// right side
 							  TRACK_WIDTH,			// track width, inches
 							  DRIVE_WHEEL_DIAMETER, // drive wheel size, inches
 							  DRIVE_WHEEL_RPM,		// wheel rpm
-							  2						// horizontal drift: 2 for an all-omni drive
+							  HORIZONTAL_DRIFT		// horizontal drift
 );
 
-// Odometry uses the vertical tracking wheel plus the IMU.
-lemlib::OdomSensors sensors(&verticalWheel, // vertical tracking wheel 1
-							nullptr,		// vertical tracking wheel 2
-							&horizontalWheel,		// horizontal tracking wheel 1
-							nullptr,		// horizontal tracking wheel 2
+// Odometry: vertical wheel gives forward/back, horizontal wheel gives sideways
+// (so being pushed sideways is now tracked), IMU gives heading.
+lemlib::OdomSensors sensors(&verticalWheel,	  // vertical tracking wheel 1
+							nullptr,		  // vertical tracking wheel 2
+							&horizontalWheel, // horizontal tracking wheel 1
+							nullptr,		  // horizontal tracking wheel 2
 							&imu);
 
 // Driving forward/back (LemLib moves such as moveToPoint).
@@ -293,7 +297,6 @@ StraightResult driveStraight(float inches, int timeoutMs, float maxSpeed = 127, 
 	float furthest = 0, prevForward = 0;
 	float along = 0, headErr = 0, distErr = inches;
 	bool timedOut = false;
-	int lc = 0;
 
 	while (true)
 	{
@@ -356,13 +359,11 @@ StraightResult driveStraight(float inches, int timeoutMs, float maxSpeed = 127, 
 
 		// ---- Straight heading PID: left/right difference.
 		// Positive error = robot has turned left of the line, so speed up the
-		// left side. This is the same whether driving forward or backward,
-		// because it's a heading hold, not "aim at a point".
+		// left side. Same for forward and backward (it's a heading hold).
 		const float correction = straightHeadingPID.update(headErr);
 
 		// ---- Combine. Steering gets priority: shrink forward power so that
-		// forward + correction never goes past 127 (otherwise the correction
-		// would be clipped off one side and the robot couldn't steer).
+		// forward + correction never goes past 127.
 		const float room = 127 - std::fabs(correction);
 		if (forward > room)
 			forward = room;
@@ -402,42 +403,51 @@ void turnTo(float heading, int timeoutMs, int maxSpeed = 127)
 	chassis.turnToHeading(heading, timeoutMs, params, false); // false = wait for it
 }
 
+// Drive to field point (x, y) in a straight line:
+//   1. work out the heading that points at (x, y) from where the robot is NOW
+//   2. turn to it (skipped if already within 3 degrees)
+//   3. driveStraight the distance, holding that heading
+//   forwards false = back of the robot leads (it faces away from the point).
+//   timeoutMs is for the drive only; the turn gets its own 1000 ms.
+// Because the target is a field point, any error from the previous move is
+// fixed here instead of piling up.
+void driveTo(float x, float y, int timeoutMs, bool forwards = true, float maxSpeed = 127)
+{
+	waitForChassisIdle();
+	const lemlib::Pose p = chassis.getPose();
+	const float dx = x - p.x;
+	const float dy = y - p.y;
+	const float dist = std::sqrt(dx * dx + dy * dy);
+	float heading = lemlib::radToDeg(std::atan2(dx, dy)); // 0 = +Y, 90 = +X
+	if (!forwards)
+		heading += 180; // face away from the point
+	if (std::fabs(lemlib::angleError(heading, p.theta, false)) > 3)
+		turnTo(heading, 1000);
+	driveStraight(forwards ? dist : -dist, timeoutMs, maxSpeed, heading);
+}
+
 // Boomerang: curve to (x, y) and arrive facing `heading`. Blocks until done.
 // Uses LemLib's moveToPose, so it runs on the lateral + angular (turn) PIDs.
 //   forwards  false = drive the curve backwards (back of the robot leads)
 //   maxSpeed  0-127, caps driving + turning together
 //   lead      0.3 = heads toward the target early ... 0.7 = wide, late curve
 //   drift     LemLib caps curve speed at sqrt(drift * radius * 9.8).
-//             2 (the drivetrain setting) crawls at ~20/127 on short curves,
-//             so 8 is the default here. Raise it if curves are slow, lower it
-//             if the robot slides.
+//             2 crawls at ~20/127 on short curves, 8 is the default here.
 //   minSpeed  0 = off: slows down and settles on the target.
-//             20-40 = never drives slower than this, and ends as soon as it
-//             crosses the target line (less precise, can carry 1-2" past).
+//             20+ = never slower than this, ends as soon as it crosses the
+//             target line (less precise, can carry past). Good for chaining.
 // Note: within 7.5" of the target LemLib stops following the curve and just
-// turns to the final heading (fixed in 0.5.6). Keep that in mind on short curves.
+// turns to the final heading. Keep that in mind on short curves.
 void curveTo(float x, float y, float heading, int timeoutMs,
 			 bool forwards = true, float maxSpeed = 127,
 			 float lead = 0.5, float drift = 8,
 			 float minSpeed = 0)
 {
-
 	waitForChassisIdle();
 
 	lemlib::Pose p = chassis.getPose();
-
-	float dx = x - p.x;
-	float dy = y - p.y;
-
-	float bearing = lemlib::radToDeg(atan2(dx, dy));
-
-	printf("CURVE START: X %.2f Y %.2f H %.2f\n",
-		   p.x, p.y, p.theta);
-
-	printf("TARGET: X %.2f Y %.2f H %.2f\n",
-		   x, y, heading);
-
-	printf("TARGET BEARING: %.2f\n", bearing);
+	printf("CURVE START: X %.2f Y %.2f H %.2f  TARGET: X %.2f Y %.2f H %.2f\n",
+		   p.x, p.y, p.theta, x, y, heading);
 
 	lemlib::MoveToPoseParams params;
 	params.forwards = forwards;
@@ -449,14 +459,12 @@ void curveTo(float x, float y, float heading, int timeoutMs,
 	chassis.moveToPose(x, y, heading, timeoutMs, params, false);
 
 	p = chassis.getPose();
-
-	printf("CURVE END: X %.2f Y %.2f H %.2f\n",
-		   p.x, p.y, p.theta);
+	printf("CURVE END: X %.2f Y %.2f H %.2f\n", p.x, p.y, p.theta);
 }
 
 // ============================================================================
 // 4. BRAIN SCREEN
-//    X/Y/heading, tracking wheel vs motor encoders, IMU, gains, last test.
+//    X/Y/heading, both tracking wheels vs motor encoders, IMU, gains, last test.
 // ============================================================================
 
 // Results of the last test.
@@ -467,13 +475,14 @@ float lastHeadingErr = 0; // drive test: heading drift, degrees
 int lastTimeMs = 0;		  // how long the move took
 
 // Sensor readings at the last reset, so the screen shows distance since then.
-double trackStartIn = 0;
+double vertStartIn = 0;
+double horizStartIn = 0;
 double motorStartIn = 0;
 
-double trackingWheelInches()
+double wheelInches(pros::Rotation &enc)
 {
-	double wheelDegrees = verticalEnc.get_position() / 100.0; // centidegrees -> degrees
-	return wheelDegrees / 360.0 * 3.14159265 * TRACKING_DIAMETER;
+	double wheelDegrees = enc.get_position() / 100.0; // centidegrees -> degrees
+	return wheelDegrees / 360.0 * M_PI * TRACKING_DIAMETER;
 }
 
 double motorEncoderInches()
@@ -481,14 +490,15 @@ double motorEncoderInches()
 	// Average of both sides: motor degrees -> wheel degrees -> inches.
 	double motorDegrees = (leftMotors.get_position() + rightMotors.get_position()) / 2.0;
 	double wheelDegrees = motorDegrees * DRIVE_WHEEL_RPM / DRIVE_MOTOR_RPM;
-	return wheelDegrees / 360.0 * 3.14159265 * DRIVE_WHEEL_DIAMETER;
+	return wheelDegrees / 360.0 * M_PI * DRIVE_WHEEL_DIAMETER;
 }
 
 // Robot position becomes 0,0,0 and the screen distances go back to 0.
 void resetAll()
 {
 	chassis.setPose(0, 0, 0);
-	trackStartIn = trackingWheelInches();
+	vertStartIn = wheelInches(verticalEnc);
+	horizStartIn = wheelInches(horizontalEnc);
 	motorStartIn = motorEncoderInches();
 }
 
@@ -498,11 +508,12 @@ void screenLoop()
 	while (true)
 	{
 		lemlib::Pose pose = chassis.getPose();
-		double track = trackingWheelInches() - trackStartIn;
+		double vert = wheelInches(verticalEnc) - vertStartIn;
+		double horiz = wheelInches(horizontalEnc) - horizStartIn;
 		double motor = motorEncoderInches() - motorStartIn;
 
 		pros::lcd::print(0, "X %.2f  Y %.2f  H %.2f", pose.x, pose.y, pose.theta);
-		pros::lcd::print(1, "Wheel %.2f  Motor %.2f  Slip %.2f in", track, motor, motor - track);
+		pros::lcd::print(1, "Vert %.2f  Horiz %.2f  Motor %.2f in", vert, horiz, motor);
 		pros::lcd::print(2, "IMU rotation: %.2f deg", imu.get_rotation());
 		pros::lcd::print(3, "Lateral  P %.2f  I %.3f  D %.2f", lP, lI, lD);
 		pros::lcd::print(4, "Angular  P %.2f  I %.3f  D %.2f", aP, aI, aD);
@@ -528,27 +539,46 @@ void screenLoop()
 //   B              leave the tuner and drive normally
 //   Joysticks      drive between tests
 //
+// ---- ODOMETRY CHECKS FIRST (do these before touching any gain) ---------------
+//   1. Push test: press X, push the robot by hand straight forward 48" along a
+//      tape measure. Brain line 2 "Vert" should read 48. If it reads e.g. 45.2,
+//      set TRACKING_DIAMETER = 2.125 * 48 / 45.2. Y should be ~48, X ~0.
+//      Then push it 48" sideways to the right: "Horiz" ~48, X ~48.
+//      A sign is wrong if Y or X goes negative: flip that port (see section 1).
+//   2. Spin test: press X, then hold the right stick and spin in place for
+//      5 full turns. X and Y should stay within ~1". If they wander in a circle,
+//      the offsets are wrong: try VERTICAL_OFFSET / HORIZONTAL_OFFSET with the
+//      other sign, or re-measure from the turning centre.
+//
+// ---- TUNING ORDER -----------------------------------------------------------
+//   Turn (aP aI aD) first, then lateral (lP lI lD), then straight (sP sI sD).
+//   For each one: set I to 0, raise P until it overshoots a little and wobbles,
+//   raise D until the wobble stops, then add a little I only if it stops short.
+//   Targets: turn 90 deg -> err < 0.5, overshoot < 1, ~600 ms
+//            drive 50"   -> err < 0.5", overshoot < 0.5", sideways < 0.5"
+//            straight    -> heading drift < 1 deg over 50" (test both
+//                           forward and backward: DRIVE_TEST_DIST = -50)
+//   All-omni drives slide more when they stop, so expect to need more D on
+//   lateral and turn than before.
+//
 // Controller screen: one row per PID (l, a, s). The row with ">" holds the
 // selected gain, and that gain is shown in [brackets].
 // When you're happy, copy the numbers into section 1 and set TUNING = false.
 // ============================================================================
 
 const bool TUNING = true;
-const float DRIVE_TEST_DIST = 50; // inches; make it negative to test backwards
+const float DRIVE_TEST_DIST = 25; // inches; make it negative to test backwards
 
 void autonomous(); // defined in section 6, used by the Y button
 
 const int NUM_GAINS = 9;
 int selected = 0; // 0-2 lateral, 3-5 angular, 6-8 straight heading
-const char *gainNames[] = {"lP", "lI", "lD", "aP", "aI", "aD", "sP", "sI", "sD"};
 float *gainValues[] = {&lP, &lI, &lD, &aP, &aI, &aD, &sP, &sI, &sD};
 float gainSteps[] = {0.5, 0.01, 0.5, 0.1, 0.01, 0.5, 0.1, 0.01, 0.5};
 
 // Push the tuner's gains into LemLib.
 // LemLib's PID gains are const, so its PID objects are rebuilt in place. This
 // is only safe while no LemLib motion is reading them, so wait for idle first.
-// driveStraight's PIDs read lP/lI/lD and sP/sI/sD at the start of every drive,
-// so they need nothing here.
 void applyGains()
 {
 	waitForChassisIdle();
@@ -621,7 +651,8 @@ void runTest()
 		lemlib::Pose end = chassis.getPose();
 		lastError = target - end.theta;
 		lastOvershoot = past;
-		lastSideways = end.x; // should stay near 0 for a turn in place
+		// With two tracking wheels, X and Y should both stay near 0 in a turn.
+		lastSideways = std::sqrt(end.x * end.x + end.y * end.y);
 		lastHeadingErr = 0;
 	}
 
@@ -698,32 +729,14 @@ void tuner()
 
 void turnRelative(float degrees)
 {
-	float target = chassis.getPose().theta + degrees;
-	chassis.turnToHeading(target, 1000, {}, false);
+	turnTo(chassis.getPose().theta + degrees, 1000);
 }
 
-double speed()
+void autograb()
 {
-    while (true)
-    {
-        lemlib::Pose pose = chassis.getPose();
-
-        double dx = pose.x - prevX;
-        double dy = pose.y - prevY;
-
-        double speed = sqrt(dx * dx + dy * dy) / 0.02;
-
-        prevX = pose.x;
-        prevY = pose.y;
-
-        pros::delay(20);
-		return speed;
-    }
-}
-
-void autograb(){
-	while (true){
-		if (distance.get_distance() <= 95)
+	while (true)
+	{
+		if (distance.get_distance() <= 140)
 		{
 			if (!master.get_digital_new_press(DIGITAL_R2))
 			{
@@ -757,73 +770,73 @@ void initialize()
 	rightMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
 
 	pros::Task autograbTask(autograb);
-	//pros::Task speedTask(speed);
 }
 
 void disabled() {}
 
-void competition_initialize() {
+void competition_initialize() {}
 
-}
-
+// ============================================================================
+// AUTONOMOUS
 // Start with the robot facing "forward" = heading 0.
 // +Y is straight ahead of where the robot starts, +X is to its right.
 //
-// Use these for moves:
-//   driveStraight(24, 2000);        24" forward holding the current heading
-//   driveStraight(-12, 1500, 80);   12" backward at max speed 80
-//   driveStraight(30, 2000, 127, 90); 30" forward holding heading 90
-//   turnTo(90, 1000);               turn in place to heading 90
-//   curveTo(-14.1, 24.76, -89.55, 5000);  boomerang to x, y, arriving facing -89.55
-// Find a target's x, y, heading: press X in the tuner at the start spot, push
-// the robot by hand to where it should be, and read the top line of the brain.
+// Same route as before, but every straight move is now a FIELD POINT
+// (driveTo) instead of "drive N inches". The points are where your old
+// chain of moves ended up. To fix a point: press X in the tuner at the start
+// spot, push the robot to where it should be, and copy X and Y off the brain.
+//
+//   driveTo(x, y, timeout)           drive forwards to (x, y)
+//   driveTo(x, y, timeout, false)    drive backwards to (x, y)
+//   turnTo(heading, timeout)         turn in place
+//   curveTo(x, y, heading, timeout)  boomerang curve, arrive facing heading
+// ============================================================================
 void autonomous()
 {
 	chassis.setPose(0, 0, 0);
 
-	chassis.moveToPoint(0, -15, 2000, {.forwards = false}, false); // Forward 15"
-	chassis.moveToPoint(0, 0.5, 2000, {}, false);				   // Back into toggle
+	// ---- Start: back out, then back into the toggle
+	driveTo(0, -15, 2000, false);
+	driveTo(0, 0.5, 2000); // a bit past 0 so it presses into the toggle
 
-	
-	slide.move_absolute(800, 200);
+	slide.move_absolute(slide_UP, 200);
 	slideAuto = true;
 
-	turnRelative(70);
+	// ---- Score the preload
+	turnTo(70, 1000);
 	claw.move(127);
-
-	driveStraight(-25, 1250, 127, 70); // forward to score
+	driveTo(-23.5, -8.0, 1250, false); // backs in at heading 70 to score
 	claw.move(0);
+	driveTo(-12.2, -4.0, 1000); // pull back out
 
-	driveStraight(12, 1000, 127, 70); // back up
-	turnTo(0, 1000);
+	// ---- Run to the far side
+	driveTo(-12.2, -34.0, 4500, false); // faces 0, backs down the field
+	driveTo(-28.2, -34.0, 4500, false); // faces 90, backs left
 
-	driveStraight(-30, 4500, 127, 0);
-	turnTo(90, 1000);
-	driveStraight(-16, 4500, 127, 90);
-	// driveStraight(-4, 750, 127, 90);
+	// ---- Push in and come back out (faces 180)
+	driveTo(-28.2, -16.0, 2500, false);
+	driveTo(-28.2, -32.0, 2500);
 
-	turnTo(180, 1000);
-	driveStraight(-18, 2500, 127, 180);
-	driveStraight(16, 2500, 127, 180);
-	turnTo(135, 1000);
-	driveStraight(-26.5, 3500, 127, 135);
-	// chassis.moveToPose(-17, -26, 1000, 135, {.forwards = false}, false);
-	turnTo(270, 1000);
-	driveStraight(-16, 1500, 127, 270);
-	for (int i = 0; i < 2; i++){
+	// ---- Diagonal, then line up facing 270
+	driveTo(-47.0, -13.2, 3500, false); // faces 135
+	driveTo(-31.0, -13.2, 1500, false); // faces 270
+
+	// ---- Cycles (unchanged: chained full-speed curves)
+	for (int i = 0; i < 2; i++)
+	{
 		curveTo(-55, 4, 0, 4500, true, 127, 0.35, 2, 127);
 		curveTo(-26, -7, 270, 4500, false, 127, 0.35, 2, 127);
 	}
-
-	for (int i = 0; i < 3; i++){
+	for (int i = 0; i < 3; i++)
+	{
 		curveTo(-55, 4, 0, 4500, true, 127, 0.35, 2, 127);
 		curveTo(-45, -27, 348, 4500, false, 127, 0.35, 2, 127);
 	}
-	chassis.moveToPose(-57.5, -50, 90, 2500, {.forwards = false}, false);
-	turnTo(270, 1000);
-	chassis.moveToPoint(-50, -50, 2500, {.forwards = false}, false);
 
-	driveStraight(10, 2500, 127, 270);
+	// ---- Finish
+	chassis.moveToPose(-57.5, -50, 90, 2500, {.forwards = false}, false);
+	driveTo(-50, -50, 2500, false); // faces 270, backs right
+	driveTo(-60, -50, 2500);		// forward 10
 	turnTo(315, 1000);
 	chassis.moveToPoint(-70, -70, 2500, {.forwards = false}, false);
 }
@@ -831,82 +844,70 @@ void autonomous()
 int slideStage = 0;
 void opcontrol()
 {
-    if (TUNING)
-        tuner();
+	if (TUNING)
+		tuner();
 
-    while (true)
-    {
-        // ---- Drive: split arcade (left stick forward/back, right stick turns)
-        int throttle = master.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
-        int turn = master.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
-        chassis.arcade(throttle, turn);
+	while (true)
+	{
+		// ---- Drive: split arcade (left stick forward/back, right stick turns)
+		int throttle = master.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
+		int turn = master.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
+		chassis.arcade(throttle, turn);
 
-        // ---- Claw and slide presets
+		// ---- Toggle
 		if (master.get_digital(DIGITAL_A))
-		{
 			toggle.move_velocity(600);
-		}
 		else
-		{
 			toggle.move_velocity(0);
-		}
 
-		if (master.get_digital_new_press(DIGITAL_R1)){
+		// ---- Claw
+		if (master.get_digital_new_press(DIGITAL_R1))
+		{
 			claw.move(64);
 		}
-		if (master.get_digital_new_press(DIGITAL_R2)){
+		if (master.get_digital_new_press(DIGITAL_R2))
+		{
 			claw.move(-80);
 			pros::delay(500);
 			claw.move(0);
 		}
 
-        // ---- slide: L1 up, L2 down, otherwise hold (unless a preset is moving it)
-        if (master.get_digital(DIGITAL_L1))
-        {
-            slide.move(127);
-            slideAuto = false;
-        }
-        else if (master.get_digital(DIGITAL_L2))
-        {
-            slide.move(-127);
-            slideAuto = false;
-        }
-        else if (!slideAuto)
-        {
-            slide.move(0);
-        }
+		// ---- Slide: L1 up, L2 down, otherwise hold (unless a preset is moving it)
+		if (master.get_digital(DIGITAL_L1))
+		{
+			slide.move(127);
+			slideAuto = false;
+		}
+		else if (master.get_digital(DIGITAL_L2))
+		{
+			slide.move(-127);
+			slideAuto = false;
+		}
+		else if (!slideAuto)
+		{
+			slide.move(0);
+		}
 
-		if (master.get_digital_new_press(DIGITAL_B)){
+		if (master.get_digital_new_press(DIGITAL_B))
+		{
 			turnRelative(180);
 		}
-		
-		if (master.get_digital_new_press(DIGITAL_UP)) {
-    		slideStage++;
 
-    		if (slideStage == 1) {
-        		slide.move_absolute(400, 600);
-        		slideAuto = true;
-    		}
-    		else if (slideStage == 2) {
-        		slide.move_absolute(900, 600);
-        		slideAuto = true;
-    		}
-    		else if (slideStage == 3) {
-        		slide.move_absolute(1800, 600);
-        		slideAuto = true;
-    		}
-    		else if (slideStage == 4) {
-        		slide.move_absolute(2300, 600);
-        		slideAuto = true;
-    		}
-    		else {
-        		slideStage = 4;
-   			}
+		// ---- Slide presets: UP steps through 4 heights, DOWN goes to 0
+		if (master.get_digital_new_press(DIGITAL_UP))
+		{
+			const double heights[] = {400, 900, 1800, 2300};
+			if (slideStage < 4)
+				slideStage++;
+			slide.move_absolute(heights[slideStage - 1], 600);
+			slideAuto = true;
 		}
-
-		if (master.get_digital_new_press(DIGITAL_DOWN)) {
+		if (master.get_digital_new_press(DIGITAL_DOWN))
+		{
 			slide.move_absolute(0, 600);
+			slideStage = 0;
+			slideAuto = true;
 		}
-        pros::delay(10);
-    }
+		pros::delay(10);
+	}
 }
