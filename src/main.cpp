@@ -14,12 +14,14 @@
 //   - Two tracking wheels: vertical (offset 0) + horizontal (offset -1).
 //     Each wheel now has its own offset (before, both shared one number).
 //   - Ports: IMU 16, distance sensor 2, vertical wheel 15, horizontal wheel 14.
-//   - Autograb closes the claw when something is within 140 mm.
+//   - Autograb closes the claw when something is within 140 mm. It is on in
+//     driver control and off in autonomous (aug switches it).
 //   - New driveTo(x, y): turn to face a field point, then driveStraight to it.
 //     The auton now drives to field points instead of chained distances, so
 //     a small miss on one move gets corrected on the next one.
 //   - Brain line 2 shows both tracking wheels; section 5 has odometry checks.
-//   - Slide DOWN preset now also resets the UP step count.
+//   - DOWN drives the slide to its bottom stop and re-zeros it there.
+//   - Both slide motors get HOLD and are zeroed (the _all versions).
 //   - Read "TUNING ORDER" in section 5 before retuning.
 // ============================================================================
 
@@ -68,7 +70,7 @@ pros::Rotation verticalEnc(-15);
 // Horizontal wheel: use -14 if X goes DOWN when you push the robot to the RIGHT.
 pros::Rotation horizontalEnc(14);
 
-// ---- PID gains---------------------------------------------------------------
+// ---- PID gains ---------------------------------------------------------------
 // Starting points = your last tuned numbers (same motors and gearing).
 // Retune them with the tuner (section 5), then copy the final numbers here.
 const float DRIVE_KP = 8, DRIVE_KI = 0.05, DRIVE_KD = 10;
@@ -98,6 +100,7 @@ const double slide_UP = 800;
 const double GEAR_RATIO = 6.0;
 const double CLAW_UP = 120 * GEAR_RATIO;
 bool slideAuto = false;
+bool aug = true; // autograb on/off (driver control turns it on, autonomous turns it off)
 
 pros::Controller master(pros::E_CONTROLLER_MASTER);
 
@@ -709,6 +712,7 @@ void tuner()
 			applyGains();
 			resetAll();
 			autonomous();
+			aug = true; // autonomous() turned autograb off
 			changed = true;
 		}
 		if (master.get_digital_new_press(DIGITAL_B))
@@ -732,21 +736,24 @@ void turnRelative(float degrees)
 	turnTo(chassis.getPose().theta + degrees, 1000);
 }
 
-bool aug = false;
+// Autograb: closes the claw when something is within 140 mm of the distance
+// sensor. Holding R2 opens it and pauses autograb for 2 s so you can back away.
+// R2 is read with get_digital (held), not get_digital_new_press: driver control
+// also checks R2, and a new press only goes to whichever check asks first.
 void autograb()
 {
-	while (aug)
+	while (true)
 	{
-		if (distance.get_distance() <= 140)
+		if (aug && distance.get_distance() <= 140)
 		{
-			if (!master.get_digital_new_press(DIGITAL_R2))
+			if (!master.get_digital(DIGITAL_R2))
 			{
-				claw.move(64);
+				claw.move(104);
 			}
 			else
 			{
 				claw.move(-80);
-				pros::delay(500);
+				pros::delay(100);
 				claw.move(0);
 				pros::delay(2000);
 			}
@@ -765,8 +772,8 @@ void initialize()
 
 	claw.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
 	claw.tare_position();
-	slide.set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
-	slide.tare_position();
+	slide.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD); // _all = both slide motors
+	slide.tare_position_all();
 	leftMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
 	rightMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
 
@@ -792,12 +799,17 @@ void competition_initialize() {}
 //   turnTo(heading, timeout)         turn in place
 //   curveTo(x, y, heading, timeout)  boomerang curve, arrive facing heading
 // ============================================================================
+StraightResult driveBackward(float inches, int timeoutMs, float maxSpeed = 127, float heading = NAN)
+{
+	return driveStraight(-std::fabs(inches), timeoutMs, maxSpeed, heading);
+}
 void autonomous()
 {
+	aug = false; // autograb off: the auton opens and closes the claw itself
 	chassis.setPose(0, 8, 0);
 	claw.move(127);
 
-	toggle.move(127);
+	toggle.move(90);
 	pros::delay(400);
 	toggle.move(0);
 
@@ -808,6 +820,19 @@ void autonomous()
 	turnTo(60, 1000);
 	driveTo(20, 23, 1250, true); // backs in at heading 60 to score
 	slide.move_absolute(200, 200);
+	pros::delay(250);
+	claw.move(-100);
+	pros::delay(250);
+	claw.move(0);
+	driveBackward(10, 2000, 127);
+	turnTo(25, 1000);
+	driveTo(21, 43, 2500, true);
+	pros::delay(250);
+	driveStraight(10, 1000, 40);
+	slide.move_absolute(800, 200);
+	turnTo(177, 1000);
+	driveTo(24, 28, 2250, true);
+	pros::delay(250);
 	claw.move(-100);
 	pros::delay(250);
 	claw.move(0);
@@ -840,14 +865,19 @@ void autonomous()
 	// ---- Finish
 	chassis.moveToPose(-57.5, -50, 90, 2500, {.forwards = false}, false);
 	driveTo(-50, -50, 2500, false); // faces 270, backs right
-	driveTo(-60, -50, 2500);		// forward 10
+	driveTo(-60, -50, 2500);        // forward 10
 	turnTo(315, 1000);
 	chassis.moveToPoint(-70, -70, 2500, {.forwards = false}, false);*/
 }
 
 int slideStage = 0;
+bool slideHoming = false;	 // true while DOWN is driving the slide to the bottom
+std::uint32_t homeStart = 0; // when DOWN was pressed (ms)
+
 void opcontrol()
 {
+	aug = true; // autograb on for driver control
+
 	if (TUNING)
 		tuner();
 
@@ -881,23 +911,20 @@ void opcontrol()
 		{
 			slide.move(127);
 			slideAuto = false;
+			slideHoming = false; // L1/L2 always win over DOWN
 		}
 		else if (master.get_digital(DIGITAL_L2))
 		{
 			slide.move(-127);
 			slideAuto = false;
+			slideHoming = false;
 		}
 		else if (!slideAuto)
 		{
 			slide.move(0);
 		}
 
-		if (master.get_digital_new_press(DIGITAL_B))
-		{
-			turnRelative(180);
-		}
-
-		// ---- Slide presets: UP steps through 4 heights, DOWN goes to 0
+		// ---- UP: step through 4 slide heights
 		if (master.get_digital_new_press(DIGITAL_UP))
 		{
 			const double heights[] = {400, 900, 1800, 2300};
@@ -905,18 +932,38 @@ void opcontrol()
 				slideStage++;
 			slide.move_absolute(heights[slideStage - 1], 600);
 			slideAuto = true;
+			slideHoming = false;
 		}
+
+		// ---- DOWN: drive the slide down until it hits the bottom, then call that 0
 		if (master.get_digital_new_press(DIGITAL_DOWN))
 		{
-			slide.move_absolute(0, 600);
+			slide.move(-127);
+			slideAuto = true; // stops the "hold" line above from cancelling it
+			slideHoming = true;
+			homeStart = pros::millis();
 			slideStage = 0;
-			slideAuto = true;
 		}
-		pros::delay(10);
+		if (slideHoming)
+		{
+			const int elapsed = pros::millis() - homeStart;
+			// Barely moving after the first 200 ms = it's sitting on the bottom.
+			const bool stopped = elapsed > 200 && std::fabs(slide.get_actual_velocity()) < 10;
+			if (stopped || elapsed > 3000) // 3000 ms = give up, just in case
+			{
+				slide.move(0);			   // HOLD brake keeps it there
+				slide.tare_position_all(); // the bottom is the new 0 for the UP presets
+				slideHoming = false;
+			}
+		}
+
 		// ---- Y: run the auton (for testing)
 		if (master.get_digital_new_press(DIGITAL_Y))
 		{
 			autonomous();
+			aug = true; // autonomous() turned autograb off
 		}
+
+		pros::delay(10);
 	}
 }
