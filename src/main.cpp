@@ -806,9 +806,9 @@ void autonomous()
 
 	// ---- Score the preload
 	turnTo(60, 1000);
-	driveTo(20, 24, 1250, true); // backs in at heading 60 to score
-	slide.move_absolute(400, 200);
-	claw.move(-80);
+	driveTo(20, 23, 1250, true); // backs in at heading 60 to score
+	slide.move_absolute(200, 200);
+	claw.move(-100);
 	pros::delay(250);
 	claw.move(0);
 	/*driveTo(-12.2, -4.0, 1000); // pull back out
@@ -913,5 +913,10 @@ void opcontrol()
 			slideAuto = true;
 		}
 		pros::delay(10);
+		// ---- Y: run the auton (for testing)
+		if (master.get_digital_new_press(DIGITAL_Y))
+		{
+			autonomous();
+		}
 	}
 }
