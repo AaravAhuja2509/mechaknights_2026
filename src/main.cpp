@@ -93,7 +93,7 @@ const float STRAIGHT_MAX_CORRECTION = 50; // max left/right difference, of 127
 
 // ---- Mechanisms --------------------------------------------------------------
 pros::Motor claw(11, pros::MotorGearset::green);
-pros::MotorGroup slide({-1, 10}, pros::MotorGearset::green);
+pros::MotorGroup slide({1, -10}, pros::MotorGearset::green);
 pros::Motor toggle(20);
 
 const double slide_UP = 800;
@@ -101,6 +101,7 @@ const double GEAR_RATIO = 6.0;
 const double CLAW_UP = 120 * GEAR_RATIO;
 bool slideAuto = false;
 bool aug = true; // autograb on/off (driver control turns it on, autonomous turns it off)
+const double heights[] = {400, 1100, 2300, 4000, 5400, 7000};
 
 pros::Controller master(pros::E_CONTROLLER_MASTER);
 
@@ -569,7 +570,7 @@ void screenLoop()
 // When you're happy, copy the numbers into section 1 and set TUNING = false.
 // ============================================================================
 
-const bool TUNING = true;
+const bool TUNING = false;
 const float DRIVE_TEST_DIST = 25; // inches; make it negative to test backwards
 
 void autonomous(); // defined in section 6, used by the Y button
@@ -748,14 +749,7 @@ void autograb()
 		{
 			if (!master.get_digital(DIGITAL_R2))
 			{
-				claw.move(104);
-			}
-			else
-			{
-				claw.move(-80);
-				pros::delay(100);
-				claw.move(0);
-				pros::delay(2000);
+				claw.move(64);
 			}
 		}
 		pros::delay(20);
@@ -805,37 +799,127 @@ StraightResult driveBackward(float inches, int timeoutMs, float maxSpeed = 127, 
 }
 void autonomous()
 {
-	aug = false; // autograb off: the auton opens and closes the claw itself
+	aug = false;
 	chassis.setPose(0, 8, 0);
-	claw.move(127);
 
-	toggle.move(90);
-	pros::delay(400);
+	toggle.move(127);
+	pros::delay(500);
 	toggle.move(0);
 
-	slide.move_absolute(800, 200);
+	slide.move_absolute(400, 600);
 	slideAuto = true;
 
 	// ---- Score the preload
-	turnTo(60, 1000);
+	turnTo(60, 1000, 75);
 	driveTo(20, 23, 1250, true); // backs in at heading 60 to score
-	slide.move_absolute(200, 200);
+	slide.move_absolute(100, 600);
 	pros::delay(250);
+	aug = false;
+	claw.move(-127);
+	pros::delay(250);
+	claw.move(0);
+	driveBackward(15, 1500, 127);
+	turnTo(25, 500, 75);
+	// slide.move_absolute(1400, 200);
+	driveTo(20, 40, 1500, true);
+	claw.move(-127);
+	pros::delay(250);
+	claw.move(0);
+	aug = true;
+	driveStraight(10, 1000, 35);
+	slide.move_absolute(750, 200);
+	turnTo(175, 1000, 64);
+	driveStraight(20, 1500, 127);
+	slide.move_absolute(450, 200);
+	// driveTo(24, 31, 2250, true);
+	pros::delay(250);
+	aug = false;
 	claw.move(-100);
 	pros::delay(250);
 	claw.move(0);
 	driveBackward(10, 2000, 127);
-	turnTo(25, 1000);
-	driveTo(21, 43, 2500, true);
+	slide.move_absolute(200, 200);
+	turnTo(135, 500, 64);
+	driveTo(43, 31, 1500, true);
+	aug = true;
+	driveStraight(10, 1000, 35);
+	slide.move_absolute(1450, 600);
+	// turnTo(260, 1000);
+	turnTo(270, 1000, 50);
+	driveStraight(20, 2000, 100);
+	slide.move_absolute(600, 600);
 	pros::delay(250);
-	driveStraight(10, 1000, 40);
-	slide.move_absolute(800, 200);
-	turnTo(177, 1000);
-	driveTo(24, 28, 2250, true);
-	pros::delay(250);
+	aug = false;
 	claw.move(-100);
 	pros::delay(250);
 	claw.move(0);
+	pros::delay(100);
+	slide.move_absolute(0, 600);
+	driveBackward(38, 1500, 127);
+	turnTo(180, 1000);
+	aug = true;
+	while (distance.get_distance() > 140)
+	{
+		leftMotors.move(40);
+		rightMotors.move(40);
+	}
+	leftMotors.move(0);
+	rightMotors.move(0);
+	driveBackward(14, 1500, 100);
+	turnTo(270, 1500, 64);
+	slide.move_absolute(2250, 600); // moved up: lifts during both drives
+	driveStraight(32, 2500, 40);
+	pros::delay(1000);
+
+	aug = false;
+	claw.move(-100);
+	pros::delay(250);
+	claw.move(0);
+	pros::delay(100);
+	slide.move_absolute(0, 600);
+	driveBackward(38, 1500, 127);
+	turnTo(180, 1000);
+
+	aug = true;
+	while (distance.get_distance() > 140)
+	{
+		leftMotors.move(40);
+		rightMotors.move(40);
+	}
+	leftMotors.move(0);
+	rightMotors.move(0);
+
+	driveBackward(14, 1250, 100);
+	turnTo(330, 1000, 64);
+	slide.move_absolute(500, 600);
+	curveTo(45, 53, 345, true, 20, 0.35, 2, 20);
+	slide.move_absolute(100, 600);
+	aug = false;
+	claw.move(-127);
+	pros::delay(250);
+	claw.move(0);
+	driveBackward(22, 1500, 127);
+	turnTo(180, 1000, 64);
+	aug = true;
+	while (distance.get_distance() > 140)
+	{
+		leftMotors.move(40);
+		rightMotors.move(40);
+	}
+	leftMotors.move(0);
+	rightMotors.move(0);
+	pros::delay(100);
+	driveBackward(14, 1250, 100);
+	turnTo(330, 1000, 64);
+	slide.move_absolute(1000, 600);
+	// driveStraight(22, 1500, 127);
+	curveTo(45, 53, 345, true, 20, 0.35, 2, 20);
+	slide.move_absolute(100, 600);
+	aug = false;
+	claw.move(-127);
+	pros::delay(250);
+	claw.move(0);
+
 	/*driveTo(-12.2, -4.0, 1000); // pull back out
 
 	// ---- Run to the far side
@@ -848,24 +932,35 @@ void autonomous()
 
 	// ---- Diagonal, then line up facing 270
 	driveTo(-47.0, -13.2, 3500, false); // faces 135
-	driveTo(-31.0, -13.2, 1500, false); // faces 270
+	driveTo(-31.0, -13.2, 1500, false); // faces 270*/
 
 	// ---- Cycles (unchanged: chained full-speed curves)
-	for (int i = 0; i < 2; i++)
+	/*for (int i = 0; i < 2; i++)
 	{
-		curveTo(-55, 4, 0, 4500, true, 127, 0.35, 2, 127);
-		curveTo(-26, -7, 270, 4500, false, 127, 0.35, 2, 127);
+		driveBackward(5, 1000, 64);
+		slide.move_absolute(200, 600);
+		aug = true;
+		curveTo(-55, 14, 0, 4500, true, 96, 0.35, 2, 96);
+		driveBackward(5, 1000, 64);
+		// turnTo(175, 1000, 64);
+		// driveStraight(5, 1000, 48);
+		// driveBackward(5, 1000, 48);
+		// turnTo(0, 1000, 64);
+		slide.move_absolute(heights[i + 4], 600);
+		curveTo(35, 24, 260, 4500, true, 127, 0.35, 2, 127);
+		aug = false;
+		claw.move(-100);
 	}
 	for (int i = 0; i < 3; i++)
 	{
-		curveTo(-55, 4, 0, 4500, true, 127, 0.35, 2, 127);
-		curveTo(-45, -27, 348, 4500, false, 127, 0.35, 2, 127);
+		curveTo(-55, 20, 0, 4500, true, 127, 0.35, 2, 127);
+		curveTo(-45, -19, 348, 4500, false, 127, 0.35, 2, 127);
 	}
 
 	// ---- Finish
 	chassis.moveToPose(-57.5, -50, 90, 2500, {.forwards = false}, false);
 	driveTo(-50, -50, 2500, false); // faces 270, backs right
-	driveTo(-60, -50, 2500);        // forward 10
+	driveTo(-60, -50, 2500);		// forward 10
 	turnTo(315, 1000);
 	chassis.moveToPoint(-70, -70, 2500, {.forwards = false}, false);*/
 }
@@ -902,18 +997,18 @@ void opcontrol()
 		if (master.get_digital_new_press(DIGITAL_R2))
 		{
 			claw.move(-80);
-			pros::delay(500);
+			pros::delay(125);
 			claw.move(0);
 		}
 
-		// ---- Slide: L1 up, L2 down, otherwise hold (unless a preset is moving it)
+		// ---- Slide: L1 up, DOWN down, otherwise hold (unless a preset is moving it)
 		if (master.get_digital(DIGITAL_L1))
 		{
 			slide.move(127);
 			slideAuto = false;
-			slideHoming = false; // L1/L2 always win over DOWN
+			slideHoming = false; // L1/DOWN always win over L2
 		}
-		else if (master.get_digital(DIGITAL_L2))
+		else if (master.get_digital(DIGITAL_DOWN))
 		{
 			slide.move(-127);
 			slideAuto = false;
@@ -927,7 +1022,6 @@ void opcontrol()
 		// ---- UP: step through 4 slide heights
 		if (master.get_digital_new_press(DIGITAL_UP))
 		{
-			const double heights[] = {400, 900, 1800, 2300};
 			if (slideStage < 4)
 				slideStage++;
 			slide.move_absolute(heights[slideStage - 1], 600);
@@ -936,7 +1030,7 @@ void opcontrol()
 		}
 
 		// ---- DOWN: drive the slide down until it hits the bottom, then call that 0
-		if (master.get_digital_new_press(DIGITAL_DOWN))
+		if (master.get_digital_new_press(DIGITAL_L2))
 		{
 			slide.move(-127);
 			slideAuto = true; // stops the "hold" line above from cancelling it
