@@ -93,7 +93,7 @@ const float STRAIGHT_MAX_CORRECTION = 50; // max left/right difference, of 127
 
 // ---- Mechanisms --------------------------------------------------------------
 pros::Motor claw(11, pros::MotorGearset::green);
-pros::MotorGroup slide({1, -10}, pros::MotorGearset::green);
+pros::MotorGroup slide({1, -10}, pros::MotorGearset::blue);
 pros::Motor toggle(20);
 
 const double slide_UP = 800;
@@ -745,14 +745,12 @@ void autograb()
 {
 	while (true)
 	{
-		if (aug && distance.get_distance() <= 140)
+		if (aug && !master.get_digital(DIGITAL_R2) && distance.get_distance() <= 140)
 		{
-			if (!master.get_digital(DIGITAL_R2))
-			{
-				claw.move(64);
-			}
+			claw.move(100);
+			pros::delay(2000); // only after a grab: time to drive away
 		}
-		pros::delay(20);
+		pros::delay(10); // check the sensor 100 times a second
 	}
 }
 
@@ -810,7 +808,7 @@ void autonomous()
 	slideAuto = true;
 
 	// ---- Score the preload
-	turnTo(60, 1000, 75);
+	turnTo(65, 1000, 75);
 	driveTo(20, 23, 1250, true); // backs in at heading 60 to score
 	slide.move_absolute(100, 600);
 	pros::delay(250);
@@ -827,37 +825,39 @@ void autonomous()
 	claw.move(0);
 	aug = true;
 	driveStraight(10, 1000, 35);
-	slide.move_absolute(750, 200);
-	turnTo(175, 1000, 64);
+	slide.move_absolute(900, 200);
+	turnTo(180, 1000, 64);
 	driveStraight(20, 1500, 127);
-	slide.move_absolute(450, 200);
+	slide.move_absolute(450, 600);
 	// driveTo(24, 31, 2250, true);
 	pros::delay(250);
 	aug = false;
-	claw.move(-100);
+	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
 	driveBackward(10, 2000, 127);
-	slide.move_absolute(200, 200);
-	turnTo(135, 500, 64);
-	driveTo(43, 31, 1500, true);
+	slide.move_absolute(0, 200);
 	aug = true;
-	driveStraight(10, 1000, 35);
-	slide.move_absolute(1450, 600);
+	turnTo(124, 500, 64);
+	driveStraight(20, 1500, 127);
+	driveStraight(10, 1500, 40);
+	aug = true;
+	slide.move_absolute(1400, 600);
 	// turnTo(260, 1000);
-	turnTo(270, 1000, 50);
-	driveStraight(20, 2000, 100);
-	slide.move_absolute(600, 600);
+	turnTo(270, 1000, 60);
+	driveStraight(24, 2500, 60);
+	slide.move_absolute(1000, 600);
 	pros::delay(250);
 	aug = false;
-	claw.move(-100);
+	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
 	pros::delay(100);
 	slide.move_absolute(0, 600);
-	driveBackward(38, 1500, 127);
+	driveBackward(36, 1500, 127);
 	turnTo(180, 1000);
 	aug = true;
+	slide.move_absolute(0, 600);
 	while (distance.get_distance() > 140)
 	{
 		leftMotors.move(40);
@@ -865,22 +865,28 @@ void autonomous()
 	}
 	leftMotors.move(0);
 	rightMotors.move(0);
+
 	driveBackward(14, 1500, 100);
+
+	slide.move_absolute(0, 600);
 	turnTo(270, 1500, 64);
-	slide.move_absolute(2250, 600); // moved up: lifts during both drives
+	slide.move_absolute(1850, 600); // moved up: lifts during both drives
 	driveStraight(32, 2500, 40);
 	pros::delay(1000);
+	slide.move_absolute(1200, 600);
 
 	aug = false;
-	claw.move(-100);
+	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
 	pros::delay(100);
 	slide.move_absolute(0, 600);
-	driveBackward(38, 1500, 127);
+	driveBackward(36, 1500, 127);
 	turnTo(180, 1000);
 
 	aug = true;
+	slide.move(-127);
+	pros::delay(500);
 	while (distance.get_distance() > 140)
 	{
 		leftMotors.move(40);
@@ -888,37 +894,53 @@ void autonomous()
 	}
 	leftMotors.move(0);
 	rightMotors.move(0);
+	pros::delay(1000);
 
-	driveBackward(14, 1250, 100);
+	driveBackward(14, 1250, 127);
+	slide.move_absolute(0, 600);
 	turnTo(330, 1000, 64);
-	slide.move_absolute(500, 600);
-	curveTo(45, 53, 345, true, 20, 0.35, 2, 20);
+	slide.move_absolute(400, 600);
+	driveStraight(25, 2000, 127);
 	slide.move_absolute(100, 600);
+	aug = false;
+	claw.move(-127);
+	pros::delay(250);
+	claw.move(0);
+	driveBackward(2, 1500, 127);
+	turnTo(320, 1000, 64);
+	driveBackward(22, 1500, 127);
+	turnTo(180, 1000, 64);
+	aug = true;
+	slide.move(-127);
+	pros::delay(1000);
+	while (distance.get_distance() > 140)
+	{
+		leftMotors.move(40);
+		rightMotors.move(40);
+	}
+	leftMotors.move(0);
+	rightMotors.move(0);
+	pros::delay(1000);
+	driveBackward(14, 1250, 100);
+	slide.move_absolute(0, 600);
+	turnTo(330, 1000, 64);
+	slide.move_absolute(900, 600);
+	// driveStraight(22, 1500, 127);
+	driveStraight(25, 2000, 127);
+	slide.move_absolute(300, 600);
 	aug = false;
 	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
 	driveBackward(22, 1500, 127);
 	turnTo(180, 1000, 64);
-	aug = true;
-	while (distance.get_distance() > 140)
-	{
-		leftMotors.move(40);
-		rightMotors.move(40);
-	}
-	leftMotors.move(0);
-	rightMotors.move(0);
-	pros::delay(100);
-	driveBackward(14, 1250, 100);
-	turnTo(330, 1000, 64);
-	slide.move_absolute(1000, 600);
-	// driveStraight(22, 1500, 127);
-	curveTo(45, 53, 345, true, 20, 0.35, 2, 20);
-	slide.move_absolute(100, 600);
-	aug = false;
-	claw.move(-127);
-	pros::delay(250);
-	claw.move(0);
+	driveBackward(50, 1500, 127);
+	turnTo(270, 1000, 127);
+	driveBackward(5, 500, 127);
+	toggle.move(127);
+	pros::delay(500);
+	toggle.move(0);
+	driveStraight(40, 2500, 127);
 
 	/*driveTo(-12.2, -4.0, 1000); // pull back out
 
@@ -992,7 +1014,7 @@ void opcontrol()
 		// ---- Claw
 		if (master.get_digital_new_press(DIGITAL_R1))
 		{
-			claw.move(64);
+			claw.move(80);
 		}
 		if (master.get_digital_new_press(DIGITAL_R2))
 		{
@@ -1032,7 +1054,7 @@ void opcontrol()
 		// ---- DOWN: drive the slide down until it hits the bottom, then call that 0
 		if (master.get_digital_new_press(DIGITAL_L2))
 		{
-			slide.move(-127);
+			slide.move(-85);
 			slideAuto = true; // stops the "hold" line above from cancelling it
 			slideHoming = true;
 			homeStart = pros::millis();
@@ -1056,6 +1078,18 @@ void opcontrol()
 		{
 			autonomous();
 			aug = true; // autonomous() turned autograb off
+		}
+		if (master.get_digital_new_press(DIGITAL_X))
+		{
+			aug = true;
+			while (distance.get_distance() > 140)
+			{
+				leftMotors.move(40);
+				rightMotors.move(40);
+			}
+			leftMotors.move(0);
+			rightMotors.move(0);
+			pros::delay(200);
 		}
 
 		pros::delay(10);
