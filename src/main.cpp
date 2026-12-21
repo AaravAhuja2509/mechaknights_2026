@@ -737,20 +737,49 @@ void turnRelative(float degrees)
 	turnTo(chassis.getPose().theta + degrees, 1000);
 }
 
-// Autograb: closes the claw when something is within 140 mm of the distance
-// sensor. Holding R2 opens it and pauses autograb for 2 s so you can back away.
-// R2 is read with get_digital (held), not get_digital_new_press: driver control
-// also checks R2, and a new press only goes to whichever check asks first.
+// Autograb: closes the claw ONCE when something comes within GRAB_MM of the
+// distance sensor, then stays quiet so it never fights the driver's buttons.
+// It re-arms only after the object has moved past CLEAR_MM (the gap between
+// the two numbers stops sensor noise from re-triggering it).
+// A manual open (clawManualOpen) also blocks it for 2 s AND until the object
+// is gone, so opening with an object still in front does not re-grab it.
+// While aug is off (autonomous runs the claw itself) it stays armed, so it
+// grabs as soon as aug turns back on, same as before.
+const int GRAB_MM = 140;
+const int CLEAR_MM = 200;
+const std::uint32_t MANUAL_LOCK_MS = 2000;
+std::atomic<bool> grabArmed{true};
+std::atomic<std::uint32_t> grabLockUntil{0};
+
+// Call whenever the driver opens the claw by hand.
+void clawManualOpen()
+{
+	grabArmed = false;
+	grabLockUntil = pros::millis() + MANUAL_LOCK_MS;
+}
+
 void autograb()
 {
 	while (true)
 	{
-		if (aug && !master.get_digital(DIGITAL_R2) && distance.get_distance() <= 140)
+		const int mm = distance.get_distance();
+		if (!aug)
 		{
-			claw.move(100);
-			pros::delay(2000); // only after a grab: time to drive away
+			grabArmed = true;
 		}
-		pros::delay(10); // check the sensor 100 times a second
+		else if (grabArmed)
+		{
+			if (mm <= GRAB_MM)
+			{
+				claw.move(100);
+				grabArmed = false; // one grab per object
+			}
+		}
+		else if (mm > CLEAR_MM && pros::millis() >= grabLockUntil)
+		{
+			grabArmed = true; // object gone and lock over: ready for the next one
+		}
+		pros::delay(20);
 	}
 }
 
@@ -990,6 +1019,29 @@ void autonomous()
 int slideStage = 0;
 bool slideHoming = false;	 // true while DOWN is driving the slide to the bottom
 std::uint32_t homeStart = 0; // when DOWN was pressed (ms)
+bool xDriving = false;		 // true while X is creeping forward to grab
+
+// True if the driver is touching anything other than X: a stick past a small
+// deadband or any other button held. Uses get_digital (held), not
+// get_digital_new_press, so it doesn't eat the presses the handlers below use.
+bool otherDriverInput()
+{
+	const int DEADBAND = 10;
+	const pros::controller_analog_e_t sticks[] = {
+		pros::E_CONTROLLER_ANALOG_LEFT_X, pros::E_CONTROLLER_ANALOG_LEFT_Y,
+		pros::E_CONTROLLER_ANALOG_RIGHT_X, pros::E_CONTROLLER_ANALOG_RIGHT_Y};
+	for (auto s : sticks)
+		if (std::abs(master.get_analog(s)) > DEADBAND)
+			return true;
+
+	const pros::controller_digital_e_t buttons[] = {
+		DIGITAL_A, DIGITAL_B, DIGITAL_Y, DIGITAL_L1, DIGITAL_L2, DIGITAL_R1,
+		DIGITAL_R2, DIGITAL_UP, DIGITAL_DOWN, DIGITAL_LEFT, DIGITAL_RIGHT};
+	for (auto b : buttons)
+		if (master.get_digital(b))
+			return true;
+	return false;
+}
 
 void opcontrol()
 {
@@ -1000,10 +1052,38 @@ void opcontrol()
 
 	while (true)
 	{
-		// ---- Drive: split arcade (left stick forward/back, right stick turns)
 		int throttle = master.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
 		int turn = master.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
-		chassis.arcade(throttle, turn);
+
+		// ---- X: creep forward until autograb has something. Cancelled by
+		// pressing X again, reaching an object, or any other stick/button input.
+		if (master.get_digital_new_press(DIGITAL_X))
+		{
+			if (xDriving)
+			{
+				xDriving = false; // second press: cancel
+			}
+			else
+			{
+				xDriving = true;
+				aug = true;
+				grabArmed = true; // grab even if a manual-open lock is pending
+				grabLockUntil = 0;
+			}
+		}
+		if (xDriving && (otherDriverInput() || distance.get_distance() <= GRAB_MM))
+			xDriving = false;
+
+		// ---- Drive: split arcade (left stick forward/back, right stick turns)
+		if (xDriving)
+		{
+			leftMotors.move(40);
+			rightMotors.move(40);
+		}
+		else
+		{
+			chassis.arcade(throttle, turn); // also stops the motors right after X ends
+		}
 
 		// ---- Toggle
 		if (master.get_digital(DIGITAL_A))
@@ -1018,6 +1098,7 @@ void opcontrol()
 		}
 		if (master.get_digital_new_press(DIGITAL_R2))
 		{
+			clawManualOpen(); // before moving, so autograb can't close it mid-open
 			claw.move(-80);
 			pros::delay(125);
 			claw.move(0);
@@ -1079,17 +1160,12 @@ void opcontrol()
 			autonomous();
 			aug = true; // autonomous() turned autograb off
 		}
-		if (master.get_digital_new_press(DIGITAL_X))
+		if (master.get_digital_new_press(DIGITAL_B))
 		{
-			aug = true;
-			while (distance.get_distance() > 140)
-			{
-				leftMotors.move(40);
-				rightMotors.move(40);
-			}
-			leftMotors.move(0);
-			rightMotors.move(0);
-			pros::delay(200);
+			clawManualOpen(); // B can open the claw too
+			claw.move((claw.get_position() >= 0) ? -40 : 40);
+			pros::delay(125);
+			claw.move(0);
 		}
 
 		pros::delay(10);
