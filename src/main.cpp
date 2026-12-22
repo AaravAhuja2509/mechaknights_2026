@@ -837,14 +837,15 @@ void autonomous()
 	slideAuto = true;
 
 	// ---- Score the preload
-	turnTo(65, 1000, 75);
-	driveTo(20, 23, 1250, true); // backs in at heading 60 to score
-	slide.move_absolute(100, 600);
+	turnTo(62.5, 1000, 75);
+	driveTo(20, 24, 1250, true);
+	slide.move_absolute(85, 600);
 	pros::delay(250);
 	aug = false;
 	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
+	pros::delay(250);
 	driveBackward(15, 1500, 127);
 	turnTo(25, 500, 75);
 	// slide.move_absolute(1400, 200);
@@ -958,6 +959,14 @@ void autonomous()
 	driveStraight(25, 2000, 127);
 	slide.move_absolute(300, 600);
 	aug = false;
+	pros::delay(1000);
+	driveBackward(14, 1250, 100);
+	slide.move_absolute(0, 600);
+	turnTo(330, 1000, 64);
+	slide.move_absolute(900, 600);
+	// driveStraight(22, 1500, 127);
+	driveStraight(25, 2000, 127);
+	slide.move_absolute(300, 600);
 	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
@@ -969,7 +978,7 @@ void autonomous()
 	toggle.move(127);
 	pros::delay(500);
 	toggle.move(0);
-	driveStraight(40, 2500, 127);
+	driveStraight(55, 2500, 127);
 
 	/*driveTo(-12.2, -4.0, 1000); // pull back out
 
