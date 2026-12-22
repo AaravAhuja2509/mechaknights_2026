@@ -1,3 +1,4 @@
+
 #include "main.h"
 #include "lemlib/api.hpp"
 #include "pros/adi.hpp"
@@ -62,13 +63,11 @@ pros::Distance distance(2);
 // A VEX "2 inch" omni really rolls at 2.125" (lemlib::Omniwheel::NEW_2).
 // Check it with the push test in section 5 and change it if the 48" push is off.
 const float TRACKING_DIAMETER = lemlib::Omniwheel::NEW_2; // 2.125
-const float VERTICAL_OFFSET = 0;						  // "y wheel" offset
-const float HORIZONTAL_OFFSET = -1;						  // "x wheel" offset
+const float VERTICAL_OFFSET = 0;						  // "y wheel" offset					  // "x wheel" offset
 
 // Vertical wheel: use -15 if Y goes DOWN when you push the robot forward.
 pros::Rotation verticalEnc(-15);
 // Horizontal wheel: use -14 if X goes DOWN when you push the robot to the RIGHT.
-pros::Rotation horizontalEnc(14);
 
 // ---- PID gains ---------------------------------------------------------------
 // Starting points = your last tuned numbers (same motors and gearing).
@@ -110,7 +109,6 @@ pros::Controller master(pros::E_CONTROLLER_MASTER);
 // ============================================================================
 
 lemlib::TrackingWheel verticalWheel(&verticalEnc, TRACKING_DIAMETER, VERTICAL_OFFSET);
-lemlib::TrackingWheel horizontalWheel(&horizontalEnc, TRACKING_DIAMETER, HORIZONTAL_OFFSET);
 
 lemlib::Drivetrain drivetrain(&leftMotors,			// left side
 							  &rightMotors,			// right side
@@ -122,10 +120,10 @@ lemlib::Drivetrain drivetrain(&leftMotors,			// left side
 
 // Odometry: vertical wheel gives forward/back, horizontal wheel gives sideways
 // (so being pushed sideways is now tracked), IMU gives heading.
-lemlib::OdomSensors sensors(&verticalWheel,	  // vertical tracking wheel 1
-							nullptr,		  // vertical tracking wheel 2
-							&horizontalWheel, // horizontal tracking wheel 1
-							nullptr,		  // horizontal tracking wheel 2
+lemlib::OdomSensors sensors(&verticalWheel, // vertical tracking wheel 1
+							nullptr,		// vertical tracking wheel 2
+							nullptr,		// horizontal tracking wheel 1
+							nullptr,		// horizontal tracking wheel 2
 							&imu);
 
 // Driving forward/back (LemLib moves such as moveToPoint).
@@ -502,7 +500,6 @@ void resetAll()
 {
 	chassis.setPose(0, 0, 0);
 	vertStartIn = wheelInches(verticalEnc);
-	horizStartIn = wheelInches(horizontalEnc);
 	motorStartIn = motorEncoderInches();
 }
 
@@ -513,11 +510,9 @@ void screenLoop()
 	{
 		lemlib::Pose pose = chassis.getPose();
 		double vert = wheelInches(verticalEnc) - vertStartIn;
-		double horiz = wheelInches(horizontalEnc) - horizStartIn;
 		double motor = motorEncoderInches() - motorStartIn;
 
 		pros::lcd::print(0, "X %.2f  Y %.2f  H %.2f", pose.x, pose.y, pose.theta);
-		pros::lcd::print(1, "Vert %.2f  Horiz %.2f  Motor %.2f in", vert, horiz, motor);
 		pros::lcd::print(2, "IMU rotation: %.2f deg", imu.get_rotation());
 		pros::lcd::print(3, "Lateral  P %.2f  I %.3f  D %.2f", lP, lI, lD);
 		pros::lcd::print(4, "Angular  P %.2f  I %.3f  D %.2f", aP, aI, aD);
@@ -570,7 +565,7 @@ void screenLoop()
 // When you're happy, copy the numbers into section 1 and set TUNING = false.
 // ============================================================================
 
-const bool TUNING = false;
+const bool TUNING = true;
 const float DRIVE_TEST_DIST = 25; // inches; make it negative to test backwards
 
 void autonomous(); // defined in section 6, used by the Y button
@@ -771,7 +766,7 @@ void autograb()
 		{
 			if (mm <= GRAB_MM)
 			{
-				claw.move(100);
+				claw.move(30);
 				grabArmed = false; // one grab per object
 			}
 		}
@@ -837,27 +832,27 @@ void autonomous()
 	slideAuto = true;
 
 	// ---- Score the preload
-	turnTo(62.5, 1000, 75);
-	driveTo(20, 24, 1250, true);
-	slide.move_absolute(85, 600);
+	turnTo(65, 1000, 75);
+	driveStraight(23, 1200, 127); // backs in at heading 60 to score
+	slide.move_absolute(100, 600);
 	pros::delay(250);
 	aug = false;
 	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
-	pros::delay(250);
 	driveBackward(15, 1500, 127);
 	turnTo(25, 500, 75);
 	// slide.move_absolute(1400, 200);
-	driveTo(20, 40, 1500, true);
+	driveStraight(24, 2000, 127);
 	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
 	aug = true;
-	driveStraight(10, 1000, 35);
+	turnTo(35, 500, 80);
+	driveStraight(16, 1000, 35);
 	slide.move_absolute(900, 200);
 	turnTo(180, 1000, 64);
-	driveStraight(20, 1500, 127);
+	driveStraight(22, 1500, 127);
 	slide.move_absolute(450, 600);
 	// driveTo(24, 31, 2250, true);
 	pros::delay(250);
@@ -865,17 +860,16 @@ void autonomous()
 	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
-	driveBackward(10, 2000, 127);
+	driveBackward(15, 2000, 127);
 	slide.move_absolute(0, 200);
 	aug = true;
-	turnTo(124, 500, 64);
-	driveStraight(20, 1500, 127);
-	driveStraight(10, 1500, 40);
-	aug = true;
+	turnTo(130, 500, 64);
+	driveStraight(22.5, 1500, 127);
+	driveStraight(7, 1000, 40);
 	slide.move_absolute(1400, 600);
 	// turnTo(260, 1000);
-	turnTo(270, 1000, 60);
-	driveStraight(24, 2500, 60);
+	turnTo(270, 1000, 55);
+	driveStraight(22, 1500, 60);
 	slide.move_absolute(1000, 600);
 	pros::delay(250);
 	aug = false;
@@ -887,7 +881,10 @@ void autonomous()
 	driveBackward(36, 1500, 127);
 	turnTo(180, 1000);
 	aug = true;
-	slide.move_absolute(0, 600);
+	// slide.move_absolute(0, 600);
+	slide.move(-127);
+	pros::delay(2000);
+	slide.move(0);
 	while (distance.get_distance() > 140)
 	{
 		leftMotors.move(40);
@@ -898,7 +895,6 @@ void autonomous()
 
 	driveBackward(14, 1500, 100);
 
-	slide.move_absolute(0, 600);
 	turnTo(270, 1500, 64);
 	slide.move_absolute(1850, 600); // moved up: lifts during both drives
 	driveStraight(32, 2500, 40);
@@ -916,7 +912,8 @@ void autonomous()
 
 	aug = true;
 	slide.move(-127);
-	pros::delay(500);
+	pros::delay(2000);
+	slide.move(0);
 	while (distance.get_distance() > 140)
 	{
 		leftMotors.move(40);
@@ -927,12 +924,13 @@ void autonomous()
 	pros::delay(1000);
 
 	driveBackward(14, 1250, 127);
-	slide.move_absolute(0, 600);
+	slide.move_absolute(200, 600);
 	turnTo(330, 1000, 64);
-	slide.move_absolute(400, 600);
+	slide.move_absolute(800, 600);
 	driveStraight(25, 2000, 127);
 	slide.move_absolute(100, 600);
 	aug = false;
+	pros::delay(500);
 	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
@@ -942,7 +940,64 @@ void autonomous()
 	turnTo(180, 1000, 64);
 	aug = true;
 	slide.move(-127);
+	pros::delay(2000);
+	slide.move(0);
+	while (distance.get_distance() > 140)
+	{
+		leftMotors.move(40);
+		rightMotors.move(40);
+	}
+	leftMotors.move(0);
+	rightMotors.move(0);
 	pros::delay(1000);
+	driveBackward(14, 1250, 100);
+	slide.move_absolute(200, 600);
+	turnTo(330, 1000, 64);
+	slide.move_absolute(1200, 600);
+	// driveStraight(22, 1500, 127);
+	driveStraight(25, 2000, 40);
+	slide.move_absolute(800, 600);
+	aug = false;
+	pros::delay(500);
+	claw.move(-127);
+	pros::delay(250);
+	claw.move(0);
+	driveBackward(2, 1500, 127);
+	turnTo(320, 1000, 64);
+	driveBackward(22, 1500, 127);
+	turnTo(180, 1000, 64);
+	aug = true;
+	slide.move(-127);
+	pros::delay(2000);
+	slide.move(0);
+	while (distance.get_distance() > 140)
+	{
+		leftMotors.move(40);
+		rightMotors.move(40);
+	}
+	leftMotors.move(0);
+	rightMotors.move(0);
+	pros::delay(1000);
+	driveBackward(14, 1250, 100);
+	slide.move_absolute(200, 600);
+	turnTo(330, 1000, 64);
+	slide.move_absolute(1800, 600);
+	// driveStraight(22, 1500, 127);
+	driveStraight(25, 2000, 40);
+	slide.move_absolute(1200, 600);
+	aug = false;
+	pros::delay(500);
+	claw.move(-127);
+	pros::delay(250);
+	claw.move(0);
+	driveBackward(2, 1500, 127);
+	turnTo(320, 1000, 64);
+	driveBackward(22, 1500, 127);
+	turnTo(180, 1000, 64);
+	aug = true;
+	slide.move(-127);
+	pros::delay(2000);
+	slide.move(0);
 	while (distance.get_distance() > 140)
 	{
 		leftMotors.move(40);
@@ -953,23 +1008,48 @@ void autonomous()
 	pros::delay(1000);
 	driveBackward(14, 1250, 100);
 	slide.move_absolute(0, 600);
-	turnTo(330, 1000, 64);
-	slide.move_absolute(900, 600);
+	turnTo(330, 1000, 40);
+	slide.move_absolute(2000, 600);
 	// driveStraight(22, 1500, 127);
-	driveStraight(25, 2000, 127);
-	slide.move_absolute(300, 600);
+	driveStraight(25, 2000, 40);
+	slide.move_absolute(1300, 600);
 	aug = false;
-	pros::delay(1000);
-	driveBackward(14, 1250, 100);
-	slide.move_absolute(0, 600);
-	turnTo(330, 1000, 64);
-	slide.move_absolute(900, 600);
-	// driveStraight(22, 1500, 127);
-	driveStraight(25, 2000, 127);
-	slide.move_absolute(300, 600);
+	pros::delay(500);
 	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
+
+	slide.move_absolute(0, 600);
+	driveBackward(36, 1500, 127);
+	turnTo(180, 1000, 70);
+	aug = true;
+	slide.move(-127);
+	pros::delay(2000);
+	slide.move(0);
+	while (distance.get_distance() > 140)
+	{
+		leftMotors.move(40);
+		rightMotors.move(40);
+	}
+	leftMotors.move(0);
+	rightMotors.move(0);
+
+	driveBackward(14, 1500, 100);
+
+	turnTo(270, 1500, 64);
+	slide.move_absolute(2150, 600); // moved up: lifts during both drives
+	driveStraight(32, 2500, 40);
+	pros::delay(1000);
+	slide.move_absolute(1400, 600);
+
+	aug = false;
+	pros::delay(500);
+	claw.move(-127);
+	pros::delay(250);
+	claw.move(0);
+	pros::delay(100);
+	slide.move_absolute(0, 600);
+
 	driveBackward(22, 1500, 127);
 	turnTo(180, 1000, 64);
 	driveBackward(50, 1500, 127);
