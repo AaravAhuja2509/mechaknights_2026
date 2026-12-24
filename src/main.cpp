@@ -848,6 +848,32 @@ void autograb()
 	}
 }
 
+void autograb(int sp)
+{
+	while (true)
+	{
+		const int mm = distance.get_distance();
+		if (!aug)
+		{
+			grabArmed = true;
+		}
+		else if (grabArmed)
+		{
+			if (mm <= GRAB_MM)
+			{
+				pros::delay(100);
+				claw.move(sp);
+				grabArmed = false; // one grab per object
+			}
+		}
+		else if (mm > CLEAR_MM && pros::millis() >= grabLockUntil)
+		{
+			grabArmed = true; // object gone and lock over: ready for the next one
+		}
+		pros::delay(20);
+	}
+}
+
 // Auton: drive forward at `speed` until the claw sensor sees something within
 // GRAB_MM (autograb then closes the claw), then stop.
 // Gives up after timeoutMs, so a missed object can't stall the whole auton.
@@ -1182,7 +1208,7 @@ void opcontrol()
 		int throttle = master.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
 		int turn = master.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
 
-		// ---- X: creep forward until autograb has something. Cancelled by
+		// ---- X:  forward until autograb has something. Cancelled by
 		// pressing X again, reaching an object, or any other stick/button input.
 		if (master.get_digital_new_press(DIGITAL_X))
 		{
@@ -1298,4 +1324,3 @@ void opcontrol()
 		pros::delay(10);
 	}
 }
-
