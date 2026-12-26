@@ -7,48 +7,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
-#include <new> // needed by applyGains (rebuilds LemLib's PID objects)
 
-// ============================================================================
-// WHAT CHANGED IN THIS VERSION (turn fixes, 1 tracking wheel)
-//   - Every auton turn now gets TURN_TIMEOUT (2000 ms) instead of 500-1000 ms.
-//     A turn that settles early still ends early, so this costs no time. It
-//     only stops turns from being cut off before they finish.
-//   - Turns count as done after 300 ms within 1 degree (was 500 ms within
-//     1.5 degrees), or 150 ms within 0.5 degrees (same as before).
-//   - The tuner's turn test uses a size and speed you pick (L1/L2 size,
-//     R1/R2 speed), so you can test the turns your auton really does,
-//     e.g. 145 degrees at speed 64, not only 90 degrees at full speed.
-//   - The "creep forward until the claw sees something" loops are now one
-//     function, creepToObject(), with a pros::delay(10) and a timeout.
-//   - The horizontal tracking wheel is gone: one vertical wheel (port -15,
-//     offset 0) + IMU. The horizontal wheel's code and comments are removed.
-//   - Brain line 1 shows the vertical wheel vs the motor encoders again (the
-//     push test in section 5 uses it). Line 2 shows the turn test settings.
-// Still the same:
-//   - Autograb closes the claw when something is within 140 mm. It is on in
-//     driver control and off in autonomous (aug switches it).
-//   - driveTo(x, y): turn to face a field point, then driveStraight to it.
-//   - L2 drives the slide to its bottom stop and re-zeros it there.
-//   - Read "TUNING ORDER" in section 5 before retuning.
-// ============================================================================
-
-// ============================================================================
-// HOW THE THREE PID CONTROLLERS WORK TOGETHER
-//
-//   Lateral PID         distance left to drive (inches)  -> forward/back power
-//   Angular PID         heading error for a TURN (deg)   -> turning power
-//   Straight heading    heading error while DRIVING      -> left/right difference
-//
-// Turns (and curved moves such as moveToPoint / moveToPose) are run by LemLib.
-// Straight drives use driveStraight(): one loop doing lateral PID + heading
-// hold, and it is the only thing writing to the drive motors while it runs.
-// ============================================================================
-
-// ============================================================================
-// 1. ROBOT SETTINGS
-//    Change numbers here, not further down.
-// ============================================================================
 
 // ---- Drivetrain --------------------------------------------------------------
 pros::MotorGroup rightMotors({6, 7, 8}, pros::MotorGearset::green);
@@ -70,7 +29,8 @@ pros::Distance distance(2);
 // LemLib's offset = how far the wheel sits sideways from the turning centre,
 // negative = left of centre.
 // A VEX "2 inch" omni really rolls at 2.125" (lemlib::Omniwheel::NEW_2).
-// Check it with the push test in section 5 and change it if the 48" push is off.
+// Check it with a push test: push the robot 48" by hand; brain line 1 "Vert"
+// should read 48. If it reads e.g. 45.2, use 2.125 * 48 / 45.2.
 const float TRACKING_DIAMETER = lemlib::Omniwheel::NEW_2; // 2.125
 const float VERTICAL_OFFSET = 0;						  // inches
 
@@ -79,8 +39,7 @@ const float VERTICAL_OFFSET = 0;						  // inches
 pros::Rotation verticalEnc(-15);
 
 // ---- PID gains ---------------------------------------------------------------
-// Starting points = your last tuned numbers (same motors and gearing).
-// Retune them with the tuner (section 5), then copy the final numbers here.
+// Your tuned numbers. Everything below reads them from here.
 const float DRIVE_KP = 8, DRIVE_KI = 0.05, DRIVE_KD = 10;
 const float TURN_KP = 3, TURN_KI = 0.00, TURN_KD = 16;
 const float STRAIGHT_KP = 3, STRAIGHT_KI = 0, STRAIGHT_KD = 10; // heading hold while driving
@@ -118,6 +77,7 @@ const double slide_UP = 800;
 const double GEAR_RATIO = 6.0;
 const double CLAW_UP = 120 * GEAR_RATIO;
 bool slideAuto = false;
+bool aug_auton=true;
 bool aug = true; // autograb on/off (driver control turns it on, autonomous turns it off)
 const double heights[] = {400, 1100, 2300, 4000, 5400, 7000};
 
@@ -176,7 +136,7 @@ lemlib::Chassis chassis(drivetrain, linearController, angularController, sensors
 
 // A PID that uses the real time between updates.
 // The I and D terms are scaled to a 10 ms step, which is what LemLib's PID
-// assumes, so the same lP/lI/lD numbers mean the same thing in both places.
+// assumes, so the same DRIVE_KP/KI/KD numbers mean the same thing in both places.
 class TimedPID
 {
 public:
@@ -249,11 +209,6 @@ TimedPID straightLateralPID(DRIVE_KP, DRIVE_KI, DRIVE_KD, DRIVE_WINDUP_RANGE, 10
 TimedPID straightHeadingPID(STRAIGHT_KP, STRAIGHT_KI, STRAIGHT_KD, STRAIGHT_WINDUP_RANGE,
 							STRAIGHT_I_LIMIT, STRAIGHT_MAX_CORRECTION);
 
-// Live gains (the tuner changes these). Start at the values from section 1.
-float lP = DRIVE_KP, lI = DRIVE_KI, lD = DRIVE_KD;
-float aP = TURN_KP, aI = TURN_KI, aD = TURN_KD;
-float sP = STRAIGHT_KP, sI = STRAIGHT_KI, sD = STRAIGHT_KD;
-
 // Set to true from any task to stop a driveStraight early.
 std::atomic<bool> straightCancel{false};
 std::atomic<bool> straightRunning{false};
@@ -294,9 +249,9 @@ StraightResult driveStraight(float inches, int timeoutMs, float maxSpeed = 127, 
 	straightCancel = false;
 	straightRunning = true;
 
-	straightLateralPID.setGains(lP, lI, lD);
+	straightLateralPID.setGains(DRIVE_KP, DRIVE_KI, DRIVE_KD);
 	straightLateralPID.reset();
-	straightHeadingPID.setGains(sP, sI, sD);
+	straightHeadingPID.setGains(STRAIGHT_KP, STRAIGHT_KI, STRAIGHT_KD);
 	straightHeadingPID.reset();
 
 	const lemlib::Pose start = chassis.getPose();
@@ -485,20 +440,8 @@ void curveTo(float x, float y, float heading, int timeoutMs,
 
 // ============================================================================
 // 4. BRAIN SCREEN
-//    X/Y/heading, tracking wheel vs motor encoders, IMU, gains, last test.
+//    X/Y/heading, tracking wheel vs motor encoders, IMU, gains.
 // ============================================================================
-
-// Results of the last test.
-float lastError = 0;	  // inches (drive) or degrees (turn) off target at the end
-float lastOvershoot = 0;  // how far it went past the target
-float lastSideways = 0;	  // sideways drift, inches
-float lastHeadingErr = 0; // drive test: heading drift, degrees
-int lastTimeMs = 0;		  // how long the move took
-
-// Tuner turn test: how big a turn and how fast (section 5: L1/L2 and R1/R2
-// change these). Starts as your auton's 35 -> 180 turn: 145 degrees at 64.
-float turnTestAngle = 145; // degrees, 5 to 170
-int turnTestSpeed = 64;	   // max turn speed, 20 to 127
 
 // Sensor readings at the last reset, so the screen shows distance since then.
 double vertStartIn = 0;
@@ -537,263 +480,16 @@ void screenLoop()
 
 		pros::lcd::print(0, "X %.2f  Y %.2f  H %.2f", pose.x, pose.y, pose.theta);
 		pros::lcd::print(1, "Vert %.2f in  Motors %.2f in", vert, motor);
-		pros::lcd::print(2, "IMU %.2f  Turn test %.0f deg @ %d", imu.get_rotation(), turnTestAngle, turnTestSpeed);
-		pros::lcd::print(3, "Lateral  P %.2f  I %.3f  D %.2f", lP, lI, lD);
-		pros::lcd::print(4, "Angular  P %.2f  I %.3f  D %.2f", aP, aI, aD);
-		pros::lcd::print(5, "Straight P %.2f  I %.3f  D %.2f", sP, sI, sD);
-		pros::lcd::print(6, "Last: err %.2f  overshoot %.2f  %d ms", lastError, lastOvershoot, lastTimeMs);
-		pros::lcd::print(7, "Drift: sideways %.2f in  heading %.2f", lastSideways, lastHeadingErr);
+		pros::lcd::print(2, "IMU rotation: %.2f deg", imu.get_rotation());
+		pros::lcd::print(3, "Lateral  P %.2f  I %.3f  D %.2f", DRIVE_KP, DRIVE_KI, DRIVE_KD);
+		pros::lcd::print(4, "Angular  P %.2f  I %.3f  D %.2f", TURN_KP, TURN_KI, TURN_KD);
+		pros::lcd::print(5, "Straight P %.2f  I %.3f  D %.2f", STRAIGHT_KP, STRAIGHT_KI, STRAIGHT_KD);
 		pros::delay(50);
 	}
 }
 
 // ============================================================================
-// 5. LIVE PID TUNER   (runs at the start of driver control while TUNING = true)
-//
-//   LEFT / RIGHT   pick a gain: lP lI lD (lateral), aP aI aD (turning),
-//                               sP sI sD (straight heading)
-//   UP / DOWN      change it
-//   A              run a test:
-//                    lateral or straight gains -> reset to 0,0,0 and
-//                                                 driveStraight DRIVE_TEST_DIST
-//                    turn gains -> turn from 0 to the turn test size at the
-//                                  turn test speed, next press back to 0
-//   L1 / L2        turn test size  +5 / -5 degrees (5 to 170)
-//   R1 / R2        turn test speed +5 / -5 (20 to 127)
-//                  Both show on brain line 2. Set them to match a real auton
-//                  turn: turnTo(180, ..., 64) while facing 35 = 145 deg @ 64.
-//   X              reset position and screen distances to 0
-//   Y              run the full autonomous() with the current gains
-//   B              leave the tuner and drive normally
-//   Joysticks      drive between tests
-//
-// ---- ODOMETRY CHECKS FIRST (do these before touching any gain) ---------------
-//   1. Push test: press X, push the robot by hand straight forward 48" along a
-//      tape measure. Brain line 1 "Vert" should read 48. If it reads e.g. 45.2,
-//      set TRACKING_DIAMETER = 2.125 * 48 / 45.2. Y should be ~48, X ~0.
-//      If Y goes negative, flip the vertical wheel's port sign (section 1).
-//   2. Spin test: press X, then hold the right stick and spin in place for
-//      5 full turns. X and Y should stay within ~1". If they wander in a circle,
-//      VERTICAL_OFFSET is wrong: measure how far the wheel sits sideways from
-//      the turning centre (negative = left) and put that in section 1.
-//
-// ---- TUNING ORDER -----------------------------------------------------------
-//   Turn (aP aI aD) first, then lateral (lP lI lD), then straight (sP sI sD).
-//   For each one: set I to 0, raise P until it overshoots a little and wobbles,
-//   raise D until the wobble stops, then add a little I only if it stops short.
-//   Targets: turn 90 deg -> err < 0.5, overshoot < 1, ~600 ms
-//            drive 50"   -> err < 0.5", overshoot < 0.5", sideways < 0.5"
-//            straight    -> heading drift < 1 deg over 50" (test both
-//                           forward and backward: DRIVE_TEST_DIST = -50)
-//   Turns: once 90 deg at full speed is good, also test the sizes and speeds
-//   your auton uses (L1/L2, R1/R2), e.g. 145 @ 64, 40 @ 75, 90 @ 55.
-//   A long buzz after a turn test = it ran out of TURN_TIMEOUT before settling.
-//   All-omni drives slide more when they stop, so expect to need more D on
-//   lateral and turn than before.
-//
-// Controller screen: one row per PID (l, a, s). The row with ">" holds the
-// selected gain, and that gain is shown in [brackets].
-// When you're happy, copy the numbers into section 1 and set TUNING = false.
-// ============================================================================
-
-const bool TUNING = true;
-const float DRIVE_TEST_DIST = 25; // inches; make it negative to test backwards
-
-void autonomous(); // defined in section 6, used by the Y button
-
-const int NUM_GAINS = 9;
-int selected = 0; // 0-2 lateral, 3-5 angular, 6-8 straight heading
-float *gainValues[] = {&lP, &lI, &lD, &aP, &aI, &aD, &sP, &sI, &sD};
-float gainSteps[] = {0.5, 0.01, 0.5, 0.1, 0.01, 0.5, 0.1, 0.01, 0.5};
-
-// Push the tuner's gains into LemLib.
-// LemLib's PID gains are const, so its PID objects are rebuilt in place. This
-// is only safe while no LemLib motion is reading them, so wait for idle first.
-void applyGains()
-{
-	waitForChassisIdle();
-	chassis.lateralPID.~PID();
-	new (&chassis.lateralPID) lemlib::PID(lP, lI, lD, DRIVE_WINDUP_RANGE, true);
-	chassis.angularPID.~PID();
-	new (&chassis.angularPID) lemlib::PID(aP, aI, aD, 3, true);
-}
-
-// Prints one controller row, e.g. ">s 2.0 [0.00] 10.0"
-void printGainRow(int row, char name, int firstIndex)
-{
-	char text[32];
-	char parts[3][10];
-	const char *formats[3] = {"%.1f", "%.2f", "%.1f"}; // P, I, D
-	for (int i = 0; i < 3; i++)
-	{
-		char number[8];
-		std::snprintf(number, sizeof(number), formats[i], *gainValues[firstIndex + i]);
-		if (selected == firstIndex + i)
-			std::snprintf(parts[i], sizeof(parts[i]), "[%s]", number);
-		else
-			std::snprintf(parts[i], sizeof(parts[i]), " %s ", number);
-	}
-	char marker = (selected >= firstIndex && selected < firstIndex + 3) ? '>' : ' ';
-	std::snprintf(text, sizeof(text), "%c%c%s%s%s", marker, name, parts[0], parts[1], parts[2]);
-	master.print(row, 0, "%-19.19s", text);
-}
-
-void showTuner()
-{
-	printGainRow(0, 'l', 0);
-	pros::delay(60); // the controller screen needs a gap between prints
-	printGainRow(1, 'a', 3);
-	pros::delay(60);
-	printGainRow(2, 's', 6);
-	pros::delay(60);
-}
-
-void runTest()
-{
-	applyGains();
-	int start = pros::millis();
-
-	if (selected < 3 || selected >= 6) // straight test: lateral + straight heading PID
-	{
-		resetAll();
-		StraightResult r = driveStraight(DRIVE_TEST_DIST, 4000);
-		lastError = r.distanceError;
-		lastOvershoot = r.overshoot;
-		lastSideways = r.sideways;
-		lastHeadingErr = r.headingError;
-		if (r.timedOut)
-			master.rumble("-"); // long buzz = it never settled
-	}
-	else // turn test: 0 -> turnTestAngle, next press back to 0 (LemLib angular PID)
-	{
-		const float startHeading = chassis.getPose().theta;
-		// Go to whichever end (0 or turnTestAngle) is further from where we are.
-		const float toZero = std::fabs(lemlib::angleError(0, startHeading, false));
-		const float toAngle = std::fabs(lemlib::angleError(turnTestAngle, startHeading, false));
-		const float target = toZero < toAngle ? turnTestAngle : 0;
-		// +1 = turning clockwise (heading going up), -1 = counter-clockwise.
-		const float direction = lemlib::angleError(target, startHeading, false) >= 0 ? 1 : -1;
-		float past = 0;
-
-		// Same turn the auton does: same exit rules, timeout and speed cap.
-		lemlib::TurnToHeadingParams params;
-		params.maxSpeed = turnTestSpeed;
-		const int turnStart = pros::millis();
-		chassis.turnToHeading(target, TURN_TIMEOUT, params); // runs in the background
-		while (chassis.isInMotion())
-		{
-			// How far it has gone past the target (0 until it gets there).
-			float beyond = lemlib::angleError(chassis.getPose().theta, target, false) * direction;
-			if (beyond > past)
-				past = beyond;
-			pros::delay(10);
-		}
-		const int turnMs = pros::millis() - turnStart;
-
-		lemlib::Pose end = chassis.getPose();
-		lastError = lemlib::angleError(target, end.theta, false);
-		lastOvershoot = past;
-		// The tracking wheel sits on the turning centre, so X and Y should stay
-		// near 0 in a turn. If they move a lot, check VERTICAL_OFFSET.
-		lastSideways = std::sqrt(end.x * end.x + end.y * end.y);
-		lastHeadingErr = 0;
-		const bool timedOut = turnMs >= TURN_TIMEOUT - 10;
-		if (timedOut)
-			master.rumble("-"); // long buzz = it ran out of time, never settled
-		printf("TURN TEST: %.0f -> %.0f at speed %d: err %.2f, overshoot %.2f, %d ms%s\n",
-			   startHeading, target, turnTestSpeed, lastError, lastOvershoot, turnMs,
-			   timedOut ? " (TIMED OUT)" : "");
-	}
-
-	lastTimeMs = pros::millis() - start;
-}
-
-void tuner()
-{
-	resetAll();
-	showTuner();
-
-	while (true)
-	{
-		chassis.arcade(master.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y),
-					   master.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X));
-
-		bool changed = false;
-
-		if (master.get_digital_new_press(DIGITAL_RIGHT))
-		{
-			selected = (selected + 1) % NUM_GAINS;
-			changed = true;
-		}
-		if (master.get_digital_new_press(DIGITAL_LEFT))
-		{
-			selected = (selected + NUM_GAINS - 1) % NUM_GAINS;
-			changed = true;
-		}
-		if (master.get_digital_new_press(DIGITAL_UP))
-		{
-			*gainValues[selected] += gainSteps[selected];
-			changed = true;
-		}
-		if (master.get_digital_new_press(DIGITAL_DOWN))
-		{
-			*gainValues[selected] -= gainSteps[selected];
-			if (*gainValues[selected] < 0)
-				*gainValues[selected] = 0;
-			changed = true;
-		}
-
-		// ---- Turn test size (L1 / L2) and speed (R1 / R2), shown on brain line 2
-		if (master.get_digital_new_press(DIGITAL_L1) && turnTestAngle < 170)
-			turnTestAngle += 5;
-		if (master.get_digital_new_press(DIGITAL_L2) && turnTestAngle > 5)
-			turnTestAngle -= 5;
-		if (master.get_digital_new_press(DIGITAL_R1))
-		{
-			turnTestSpeed += 5;
-			if (turnTestSpeed > 127)
-				turnTestSpeed = 127;
-		}
-		if (master.get_digital_new_press(DIGITAL_R2))
-		{
-			turnTestSpeed -= 5;
-			if (turnTestSpeed < 20)
-				turnTestSpeed = 20;
-		}
-
-		if (master.get_digital_new_press(DIGITAL_A))
-		{
-			runTest();
-			changed = true;
-		}
-		if (master.get_digital_new_press(DIGITAL_X))
-		{
-			resetAll();
-			lastError = 0;
-			changed = true;
-		}
-		if (master.get_digital_new_press(DIGITAL_Y))
-		{
-			applyGains();
-			resetAll();
-			autonomous();
-			aug = true; // autonomous() turned autograb off
-			changed = true;
-		}
-		if (master.get_digital_new_press(DIGITAL_B))
-		{
-			master.clear();
-			return;
-		}
-
-		if (changed)
-			showTuner();
-		pros::delay(10);
-	}
-}
-
-// ============================================================================
-// 6. COMPETITION FUNCTIONS
+// 5. COMPETITION FUNCTIONS
 // ============================================================================
 
 void turnRelative(float degrees)
@@ -813,6 +509,7 @@ const int GRAB_MM = 140;
 const int CLEAR_MM = 200;
 const std::uint32_t MANUAL_LOCK_MS = 2000;
 std::atomic<bool> grabArmed{true};
+std::atomic<bool> grabArmedAuton{true};
 std::atomic<std::uint32_t> grabLockUntil{0};
 
 // Call whenever the driver opens the claw by hand.
@@ -835,7 +532,6 @@ void autograb()
 		{
 			if (mm <= GRAB_MM)
 			{
-				pros::delay(100);
 				claw.move(69);
 				grabArmed = false; // one grab per object
 			}
@@ -847,28 +543,27 @@ void autograb()
 		pros::delay(20);
 	}
 }
-
-void autograb(int sp)
+void autograb_auton()
 {
 	while (true)
 	{
 		const int mm = distance.get_distance();
-		if (!aug)
+		if (!aug_auton)
 		{
-			grabArmed = true;
+			grabArmedAuton = true;
 		}
-		else if (grabArmed)
+		else if (grabArmedAuton)
 		{
 			if (mm <= GRAB_MM)
 			{
-				pros::delay(100);
-				claw.move(sp);
-				grabArmed = false; // one grab per object
+				pros::delay(70);
+				claw.move(50);
+				grabArmedAuton = false; // one grab per object
 			}
 		}
 		else if (mm > CLEAR_MM && pros::millis() >= grabLockUntil)
 		{
-			grabArmed = true; // object gone and lock over: ready for the next one
+			grabArmedAuton = true; // object gone and lock over: ready for the next one
 		}
 		pros::delay(20);
 	}
@@ -891,6 +586,7 @@ bool creepToObject(int speed, int timeoutMs = CREEP_TIMEOUT)
 		if (distance.get_distance() <= GRAB_MM)
 		{
 			found = true;
+			pros::delay(20);
 			break;
 		}
 		leftMotors.move(speed);
@@ -916,7 +612,7 @@ void initialize()
 	slide.tare_position_all();
 	leftMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
 	rightMotors.set_brake_mode_all(pros::E_MOTOR_BRAKE_HOLD);
-
+	pros::Task autograbAutonTask(autograb_auton);
 	pros::Task autograbTask(autograb);
 }
 
@@ -934,16 +630,54 @@ void competition_initialize() {}
 //   turnTo(heading, TURN_TIMEOUT)    turn in place
 //   curveTo(x, y, heading, timeout)  boomerang curve, arrive facing heading
 //   creepToObject(speed)             drive forward until the claw sees something
-// To fix a point: press X in the tuner at the start spot, push the robot to
-// where it should be, and copy X and Y off the brain.
+// To find a point: start the program with the robot at the start spot, push
+// it to where it should be, and copy X and Y off the brain.
 // ============================================================================
 StraightResult driveBackward(float inches, int timeoutMs, float maxSpeed = 127, float heading = NAN)
 {
 	return driveStraight(-std::fabs(inches), timeoutMs, maxSpeed, heading);
 }
+
+void releaseClaw() {
+	aug = false;
+	aug_auton=false;
+	claw.move(-127);
+	pros::delay(250);
+	claw.move(0);
+}
+void slideDown(int ms) {
+	slide.move_absolute(00, 600);
+	slide.move(-65);
+	pros::delay(ms);
+	slide.move(0);
+}
+void Load(){
+	turnTo(180, TURN_TIMEOUT, 64);
+	aug_auton= true;
+	slideDown(750);
+
+	creepToObject(40);
+	pros::delay(500);
+	driveBackward(14, 1500, 127);
+}
+
+void scorefromloader(int absolute_height,int absolute_drop,int max_speed){
+	Load();
+	slide.move_absolute(200, 600);
+	turnTo(330, TURN_TIMEOUT, 64);
+	slide.move_absolute(absolute_height, 600);
+	driveStraight(25, 2000,max_speed);
+	slide.move_absolute(absolute_drop,200);
+	pros::delay(400);
+	releaseClaw();
+	driveBackward(2, 1500, 127);
+	turnTo(330, TURN_TIMEOUT, 64);
+	driveBackward(22, 1500, 127);
+}
 void autonomous()
 {
-	aug = false;
+	aug= false;
+	aug_auton=false;
 	chassis.setPose(0, 8, 0);
 
 	toggle.move(127);
@@ -958,21 +692,20 @@ void autonomous()
 	driveStraight(23, 1200, 127); // backs in at heading 60 to score
 	slide.move_absolute(100, 600);
 	pros::delay(250);
-	aug = false;
-	claw.move(-127);
-	pros::delay(250);
-	claw.move(0);
+	releaseClaw();
+
+
+
 	driveBackward(20, 1500, 127);
 	turnTo(31, TURN_TIMEOUT, 64);
-	// slide.move_absolute(1400, 200);
 	driveStraight(34, 2000, 127);
-	slide.move_absolute(00, 600);
-	claw.move(-127);
-	pros::delay(250);
-	claw.move(0);
-	aug = true;
-	// turnTo(35, TURN_TIMEOUT, 64);
+	slideDown(500);
+	releaseClaw();
+	aug_auton= true;
 	driveStraight(7, 2000, 30);
+
+
+
 	slide.move_absolute(900, 200);
 	driveStraight(3, 1000, 30);
 	turnTo(180, TURN_TIMEOUT, 64);
@@ -980,141 +713,50 @@ void autonomous()
 	slide.move_absolute(300, 600);
 	// driveTo(24, 31, 2250, true);
 	pros::delay(250);
-	aug = false;
-	claw.move(-127);
-	pros::delay(250);
-	claw.move(0);
+	releaseClaw();
+
+
+
 	driveBackward(15, 2000, 127);
-	slide.move_absolute(0, 200);
-	aug = true;
+	slideDown(500);
+	aug_auton= true;
 	turnTo(130, TURN_TIMEOUT, 64);
-	driveStraight(22.5, 1500, 127);
-	slide.move_absolute(00, 600);
-	driveStraight(14, 1000, 40);
+	driveStraight(22.5, 1500, 85);
+	slideDown(500);
+	driveStraight(14, 1000, 30);
+
+
+
 	slide.move_absolute(1400, 600);
 	// turnTo(260, 1000);
-	turnTo(270, TURN_TIMEOUT, 64);
+	turnTo(270, TURN_TIMEOUT, 80);
 	driveStraight(26, 1500, 60);
-	slide.move_absolute(600, 600);
+	slide.move_absolute(600, 300);
 	pros::delay(250);
-	aug = false;
-	claw.move(-127);
-	pros::delay(250);
-	claw.move(0);
-	pros::delay(100);
-	slide.move_absolute(0, 600);
+	releaseClaw();
 	driveBackward(36, 1500, 127);
-	turnTo(180, TURN_TIMEOUT, 64);
-	aug = true;
-	// slide.move_absolute(0, 600);
-	slide.move(-127);
-	pros::delay(500);
-	slide.move(0);
-	creepToObject(40);
-	pros::delay(500);
-	driveBackward(14, 1500, 127);
+	
+
+	Load();
+
 
 	turnTo(270, TURN_TIMEOUT, 64);
 	slide.move_absolute(1850, 600); // moved up: lifts during both drives
 	driveStraight(36, 2500, 40);
-	pros::delay(1000);
-	slide.move_absolute(1200, 600);
-
-	aug = false;
-	claw.move(-127);
 	pros::delay(250);
-	claw.move(0);
+	slide.move_absolute(800, 200);
+	pros::delay(500);
+	releaseClaw();
 	pros::delay(100);
-	slide.move_absolute(0, 600);
 	driveBackward(36, 1500, 127);
-	turnTo(180, TURN_TIMEOUT, 64);
 
-	aug = true;
-	slide.move(-127);
-	pros::delay(500);
-	slide.move(0);
-	creepToObject(40);
-	pros::delay(1000);
 
-	driveBackward(14, 1250, 127);
-	slide.move_absolute(200, 600);
-	turnTo(330, TURN_TIMEOUT, 64);
-	slide.move_absolute(800, 600);
-	driveStraight(25, 2000, 127);
-	slide.move_absolute(100, 600);
-	aug = false;
-	pros::delay(500);
-	claw.move(-127);
-	pros::delay(250);
-	claw.move(0);
-	driveBackward(2, 1500, 127);
-	turnTo(330, TURN_TIMEOUT, 64);
-	driveBackward(22, 1500, 127);
-	turnTo(180, TURN_TIMEOUT, 64);
-	aug = true;
-	slide.move(-127);
-	pros::delay(2000);
-	slide.move(0);
-	creepToObject(40);
-	pros::delay(1000);
-	driveBackward(14, 1250, 100);
-	slide.move_absolute(200, 600);
-	turnTo(330, TURN_TIMEOUT, 64);
-	slide.move_absolute(1200, 600);
-	// driveStraight(22, 1500, 127);
-	driveStraight(25, 2000, 40);
-	slide.move_absolute(800, 600);
-	aug = false;
-	pros::delay(500);
-	claw.move(-127);
-	pros::delay(250);
-	claw.move(0);
-	driveBackward(2, 1500, 127);
-	turnTo(320, TURN_TIMEOUT, 64);
-	driveBackward(22, 1500, 127);
-	turnTo(180, TURN_TIMEOUT, 64);
-	aug = true;
-	slide.move(-127);
-	pros::delay(500);
-	slide.move(0);
-	creepToObject(40);
-	pros::delay(1000);
-	driveBackward(14, 1250, 100);
-	slide.move_absolute(200, 600);
-	turnTo(330, TURN_TIMEOUT, 64);
-	slide.move_absolute(1800, 600);
-	// driveStraight(22, 1500, 127);
-	driveStraight(25, 2000, 40);
-	slide.move_absolute(1200, 600);
-	aug = false;
-	pros::delay(500);
-	claw.move(-127);
-	pros::delay(250);
-	claw.move(0);
-	driveBackward(2, 1500, 127);
-	turnTo(320, TURN_TIMEOUT, 64);
-	driveBackward(22, 1500, 127);
-	turnTo(180, TURN_TIMEOUT, 64);
-	aug = true;
-	slide.move(-127);
-	pros::delay(500);
-	slide.move(0);
-	creepToObject(40);
-	pros::delay(1000);
-	driveBackward(14, 1250, 100);
-	slide.move_absolute(0, 600);
-	turnTo(330, TURN_TIMEOUT, 64);
-	slide.move_absolute(2000, 600);
-	// driveStraight(22, 1500, 127);
-	driveStraight(25, 2000, 40);
-	slide.move_absolute(1300, 600);
-	aug = false;
-	pros::delay(500);
-	claw.move(-127);
-	pros::delay(250);
-	claw.move(0);
+	scorefromloader(400,100,127);
+	releaseClaw();
+	scorefromloader(800, 200,120);
+	scorefromloader(1300, 400,80);
+	scorefromloader(1800, 800,50);
 
-	driveBackward(22, 1500, 127);
 	turnTo(180, TURN_TIMEOUT, 64);
 	driveBackward(50, 1500, 127);
 	turnTo(270, TURN_TIMEOUT, 64);
@@ -1124,49 +766,6 @@ void autonomous()
 	toggle.move(0);
 	driveStraight(55, 2500, 127);
 
-	/*driveTo(-12.2, -4.0, 1000); // pull back out
-
-	// ---- Run to the far side
-	driveTo(-12.2, -34.0, 4500, false); // faces 0, backs down the field
-	driveTo(-28.2, -34.0, 4500, false); // faces 90, backs left
-
-	// ---- Push in and come back out (faces 180)
-	driveTo(-28.2, -16.0, 2500, false);
-	driveTo(-28.2, -32.0, 2500);
-
-	// ---- Diagonal, then line up facing 270
-	driveTo(-47.0, -13.2, 3500, false); // faces 135
-	driveTo(-31.0, -13.2, 1500, false); // faces 270*/
-
-	// ---- Cycles (unchanged: chained full-speed curves)
-	/*for (int i = 0; i < 2; i++)
-	{
-		driveBackward(5, 1000, 64);
-		slide.move_absolute(200, 600);
-		aug = true;
-		curveTo(-55, 14, 0, 4500, true, 96, 0.35, 2, 96);
-		driveBackward(5, 1000, 64);
-		// turnTo(175, 1000, 64);
-		// driveStraight(5, 1000, 48);
-		// driveBackward(5, 1000, 48);
-		// turnTo(0, 1000, 64);
-		slide.move_absolute(heights[i + 4], 600);
-		curveTo(35, 24, 260, 4500, true, 127, 0.35, 2, 127);
-		aug = false;
-		claw.move(-100);
-	}
-	for (int i = 0; i < 3; i++)
-	{
-		curveTo(-55, 20, 0, 4500, true, 127, 0.35, 2, 127);
-		curveTo(-45, -19, 348, 4500, false, 127, 0.35, 2, 127);
-	}
-
-	// ---- Finish
-	chassis.moveToPose(-57.5, -50, 90, 2500, {.forwards = false}, false);
-	driveTo(-50, -50, 2500, false); // faces 270, backs right
-	driveTo(-60, -50, 2500);		// forward 10
-	turnTo(315, 1000);
-	chassis.moveToPoint(-70, -70, 2500, {.forwards = false}, false);*/
 }
 
 int slideStage = 0;
@@ -1198,10 +797,8 @@ bool otherDriverInput()
 
 void opcontrol()
 {
+	aug_auton=false;
 	aug = true; // autograb on for driver control
-
-	if (TUNING)
-		tuner();
 
 	while (true)
 	{
@@ -1312,6 +909,7 @@ void opcontrol()
 		{
 			autonomous();
 			aug = true; // autonomous() turned autograb off
+			aug_auton=false;
 		}
 		if (master.get_digital_new_press(DIGITAL_B))
 		{
