@@ -557,7 +557,7 @@ void autograb_auton()
 			if (mm <= GRAB_MM)
 			{
 				pros::delay(70);
-				claw.move(50);
+				claw.move(64);
 				grabArmedAuton = false; // one grab per object
 			}
 		}
@@ -654,7 +654,7 @@ void slideDown(int ms) {
 void Load(){
 	turnTo(180, TURN_TIMEOUT, 64);
 	aug_auton= true;
-	slideDown(750);
+	slideDown(1000);
 
 	creepToObject(40);
 	pros::delay(500);
@@ -664,14 +664,14 @@ void Load(){
 void scorefromloader(int absolute_height,int absolute_drop,int max_speed){
 	Load();
 	slide.move_absolute(200, 600);
-	turnTo(330, TURN_TIMEOUT, 64);
+	turnTo(327, TURN_TIMEOUT, 64);
 	slide.move_absolute(absolute_height, 600);
 	driveStraight(25, 2000,max_speed);
 	slide.move_absolute(absolute_drop,200);
 	pros::delay(400);
 	releaseClaw();
 	driveBackward(2, 1500, 127);
-	turnTo(330, TURN_TIMEOUT, 64);
+	turnTo(327, TURN_TIMEOUT, 64);
 	driveBackward(22, 1500, 127);
 }
 void autonomous()
@@ -697,7 +697,7 @@ void autonomous()
 
 
 	driveBackward(20, 1500, 127);
-	turnTo(31, TURN_TIMEOUT, 64);
+	turnTo(30.5, TURN_TIMEOUT, 64);
 	driveStraight(34, 2000, 127);
 	slideDown(500);
 	releaseClaw();
@@ -717,10 +717,10 @@ void autonomous()
 
 
 
-	driveBackward(15, 2000, 127);
+	driveBackward(16, 2000, 127);
 	slideDown(500);
 	aug_auton= true;
-	turnTo(130, TURN_TIMEOUT, 64);
+	turnTo(135, TURN_TIMEOUT, 64);
 	driveStraight(22.5, 1500, 85);
 	slideDown(500);
 	driveStraight(14, 1000, 30);
@@ -740,7 +740,7 @@ void autonomous()
 	Load();
 
 
-	turnTo(270, TURN_TIMEOUT, 64);
+	turnTo(267, TURN_TIMEOUT, 64);
 	slide.move_absolute(1850, 600); // moved up: lifts during both drives
 	driveStraight(36, 2500, 40);
 	pros::delay(250);
