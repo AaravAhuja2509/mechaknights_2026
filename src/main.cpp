@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstdio>
 
-
 // ---- Drivetrain --------------------------------------------------------------
 pros::MotorGroup rightMotors({6, 7, 8}, pros::MotorGearset::green);
 pros::MotorGroup leftMotors({-3, -4, -5}, pros::MotorGearset::green);
@@ -42,7 +41,7 @@ pros::Rotation verticalEnc(-15);
 // Your tuned numbers. Everything below reads them from here.
 const float DRIVE_KP = 8, DRIVE_KI = 0.05, DRIVE_KD = 10;
 const float TURN_KP = 3, TURN_KI = 0.00, TURN_KD = 16;
-const float STRAIGHT_KP = 3, STRAIGHT_KI = 0, STRAIGHT_KD = 10; // heading hold while driving
+const float STRAIGHT_KP = 1.75, STRAIGHT_KI = 0, STRAIGHT_KD = 12; // heading hold while driving
 
 // ---- Shared drive settings ---------------------------------------------------
 // Used by LemLib's linear controller AND by driveStraight, so both behave alike.
@@ -77,7 +76,7 @@ const double slide_UP = 800;
 const double GEAR_RATIO = 6.0;
 const double CLAW_UP = 120 * GEAR_RATIO;
 bool slideAuto = false;
-bool aug_auton=true;
+bool aug_auton = true;
 bool aug = true; // autograb on/off (driver control turns it on, autonomous turns it off)
 const double heights[] = {400, 1100, 2300, 4000, 5400, 7000};
 
@@ -557,7 +556,7 @@ void autograb_auton()
 			if (mm <= GRAB_MM)
 			{
 				pros::delay(70);
-				claw.move(64);
+				claw.move(85);
 				grabArmedAuton = false; // one grab per object
 			}
 		}
@@ -638,22 +637,25 @@ StraightResult driveBackward(float inches, int timeoutMs, float maxSpeed = 127, 
 	return driveStraight(-std::fabs(inches), timeoutMs, maxSpeed, heading);
 }
 
-void releaseClaw() {
+void releaseClaw()
+{
 	aug = false;
-	aug_auton=false;
+	aug_auton = false;
 	claw.move(-127);
 	pros::delay(250);
 	claw.move(0);
 }
-void slideDown(int ms) {
+void slideDown(int ms)
+{
 	slide.move_absolute(00, 600);
 	slide.move(-65);
 	pros::delay(ms);
 	slide.move(0);
 }
-void Load(){
+void Load()
+{
 	turnTo(180, TURN_TIMEOUT, 64);
-	aug_auton= true;
+	aug_auton = true;
 	slideDown(1000);
 
 	creepToObject(40);
@@ -661,13 +663,14 @@ void Load(){
 	driveBackward(14, 1500, 127);
 }
 
-void scorefromloader(int absolute_height,int absolute_drop,int max_speed){
+void scorefromloader(int absolute_height, int absolute_drop, int max_speed)
+{
 	Load();
 	slide.move_absolute(200, 600);
 	turnTo(327, TURN_TIMEOUT, 64);
 	slide.move_absolute(absolute_height, 600);
-	driveStraight(25, 2000,max_speed);
-	slide.move_absolute(absolute_drop,200);
+	driveStraight(25, 2000, max_speed);
+	slide.move_absolute(absolute_drop, 200);
 	pros::delay(400);
 	releaseClaw();
 	driveBackward(2, 1500, 127);
@@ -676,8 +679,8 @@ void scorefromloader(int absolute_height,int absolute_drop,int max_speed){
 }
 void autonomous()
 {
-	aug= false;
-	aug_auton=false;
+	aug = false;
+	aug_auton = false;
 	chassis.setPose(0, 8, 0);
 
 	toggle.move(127);
@@ -686,25 +689,21 @@ void autonomous()
 
 	slide.move_absolute(400, 600);
 	slideAuto = true;
-
+	driveStraight(17, 1200, 127);
 	// ---- Score the preload
-	turnTo(64, TURN_TIMEOUT, 64);
-	driveStraight(23, 1200, 127); // backs in at heading 60 to score
+	turnTo(90, TURN_TIMEOUT, 64);
+	driveStraight(19, 1200, 127); // backs in at heading 60 to score
 	slide.move_absolute(100, 600);
 	pros::delay(250);
 	releaseClaw();
 
-
-
-	driveBackward(20, 1500, 127);
-	turnTo(30.5, TURN_TIMEOUT, 64);
-	driveStraight(34, 2000, 127);
+	driveBackward(10, 1500, 127);
+	turnTo(34, TURN_TIMEOUT, 64);
+	driveStraight(19, 2000, 127);
 	slideDown(500);
 	releaseClaw();
-	aug_auton= true;
+	aug_auton = true;
 	driveStraight(7, 2000, 30);
-
-
 
 	slide.move_absolute(900, 200);
 	driveStraight(3, 1000, 30);
@@ -715,17 +714,13 @@ void autonomous()
 	pros::delay(250);
 	releaseClaw();
 
-
-
 	driveBackward(16, 2000, 127);
 	slideDown(500);
-	aug_auton= true;
-	turnTo(135, TURN_TIMEOUT, 64);
+	aug_auton = true;
+	turnTo(132, TURN_TIMEOUT, 64);
 	driveStraight(22.5, 1500, 85);
 	slideDown(500);
 	driveStraight(14, 1000, 30);
-
-
 
 	slide.move_absolute(1400, 600);
 	// turnTo(260, 1000);
@@ -735,10 +730,8 @@ void autonomous()
 	pros::delay(250);
 	releaseClaw();
 	driveBackward(36, 1500, 127);
-	
 
 	Load();
-
 
 	turnTo(267, TURN_TIMEOUT, 64);
 	slide.move_absolute(1850, 600); // moved up: lifts during both drives
@@ -750,12 +743,11 @@ void autonomous()
 	pros::delay(100);
 	driveBackward(36, 1500, 127);
 
-
-	scorefromloader(400,100,127);
+	scorefromloader(400, 100, 127);
 	releaseClaw();
-	scorefromloader(800, 200,120);
-	scorefromloader(1300, 400,80);
-	scorefromloader(1800, 800,50);
+	scorefromloader(800, 200, 120);
+	scorefromloader(1300, 400, 80);
+	scorefromloader(1800, 800, 50);
 
 	turnTo(180, TURN_TIMEOUT, 64);
 	driveBackward(50, 1500, 127);
@@ -765,7 +757,6 @@ void autonomous()
 	pros::delay(500);
 	toggle.move(0);
 	driveStraight(55, 2500, 127);
-
 }
 
 int slideStage = 0;
@@ -797,7 +788,7 @@ bool otherDriverInput()
 
 void opcontrol()
 {
-	aug_auton=false;
+	aug_auton = false;
 	aug = true; // autograb on for driver control
 
 	while (true)
@@ -909,7 +900,7 @@ void opcontrol()
 		{
 			autonomous();
 			aug = true; // autonomous() turned autograb off
-			aug_auton=false;
+			aug_auton = false;
 		}
 		if (master.get_digital_new_press(DIGITAL_B))
 		{
