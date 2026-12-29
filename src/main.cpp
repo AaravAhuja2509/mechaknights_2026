@@ -41,7 +41,7 @@ pros::Rotation verticalEnc(-15);
 // Your tuned numbers. Everything below reads them from here.
 const float DRIVE_KP = 8, DRIVE_KI = 0.05, DRIVE_KD = 10;
 const float TURN_KP = 3, TURN_KI = 0.00, TURN_KD = 16;
-const float STRAIGHT_KP = 1.75, STRAIGHT_KI = 0, STRAIGHT_KD = 12; // heading hold while driving
+const float STRAIGHT_KP = 1.7, STRAIGHT_KI = 0.01, STRAIGHT_KD = 12; // heading hold while driving
 
 // ---- Shared drive settings ---------------------------------------------------
 // Used by LemLib's linear controller AND by driveStraight, so both behave alike.
@@ -654,7 +654,8 @@ void slideDown(int ms)
 }
 void Load()
 {
-	turnTo(180, TURN_TIMEOUT, 64);
+	turnTo(178, TURN_TIMEOUT, 64);
+	pros::delay(250);
 	aug_auton = true;
 	slideDown(1000);
 
@@ -665,16 +666,24 @@ void Load()
 
 void scorefromloader(int absolute_height, int absolute_drop, int max_speed)
 {
+	bool pin = false;
 	Load();
-	slide.move_absolute(200, 600);
-	turnTo(327, TURN_TIMEOUT, 64);
+	if ((absolute_height == 400) && (absolute_drop == 100) && (max_speed == 127)){
+		pin = true;
+		turnTo(90, TURN_TIMEOUT, 64);
+		driveStraight(12, 1500, 127);
+		pros::delay(250);
+		driveBackward(12, 1500, 127);
+	}
+	turnTo(pin ? 345 : 330, TURN_TIMEOUT, 64);
+	turnTo(pin ? 345 : 330, 250, 64);
 	slide.move_absolute(absolute_height, 600);
-	driveStraight(25, 2000, max_speed);
+	driveStraight(pin ? 20 : 25, 2000, max_speed);
+	pros::delay(250);
 	slide.move_absolute(absolute_drop, 200);
-	pros::delay(400);
+	pros::delay(250);
 	releaseClaw();
 	driveBackward(2, 1500, 127);
-	turnTo(327, TURN_TIMEOUT, 64);
 	driveBackward(22, 1500, 127);
 }
 void autonomous()
@@ -731,6 +740,7 @@ void autonomous()
 	releaseClaw();
 	driveBackward(36, 1500, 127);
 
+	turnTo(270, 200, 64);
 	Load();
 
 	turnTo(267, TURN_TIMEOUT, 64);
@@ -749,10 +759,10 @@ void autonomous()
 	scorefromloader(1300, 400, 80);
 	scorefromloader(1800, 800, 50);
 
-	turnTo(180, TURN_TIMEOUT, 64);
-	driveBackward(50, 1500, 127);
+	turnTo(178, TURN_TIMEOUT, 64);
+	driveBackward(48, 1500, 127);
 	turnTo(270, TURN_TIMEOUT, 64);
-	driveBackward(5, 500, 127);
+	driveBackward(10, 500, 127);
 	toggle.move(127);
 	pros::delay(500);
 	toggle.move(0);
