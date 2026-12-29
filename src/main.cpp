@@ -41,7 +41,7 @@ pros::Rotation verticalEnc(-15);
 // Your tuned numbers. Everything below reads them from here.
 const float DRIVE_KP = 8, DRIVE_KI = 0.05, DRIVE_KD = 10;
 const float TURN_KP = 3, TURN_KI = 0.00, TURN_KD = 16;
-const float STRAIGHT_KP = 1.7, STRAIGHT_KI = 0.01, STRAIGHT_KD = 12; // heading hold while driving
+const float STRAIGHT_KP = 1.75, STRAIGHT_KI = 0.02, STRAIGHT_KD = 40; // heading hold while driving
 
 // ---- Shared drive settings ---------------------------------------------------
 // Used by LemLib's linear controller AND by driveStraight, so both behave alike.
@@ -401,6 +401,19 @@ void driveTo(float x, float y, int timeoutMs, bool forwards = true, float maxSpe
 	driveStraight(forwards ? dist : -dist, timeoutMs, maxSpeed, heading);
 }
 
+// Drive straight to this Y on the field, from wherever the robot is now, while
+// holding `heading`. Goes backwards by itself if Y is behind the robot.
+// X is not corrected: there is no sideways tracking wheel to measure it.
+StraightResult driveToY(float y, float heading, int timeoutMs, float maxSpeed = 127)
+{
+	waitForChassisIdle();
+	const float yPerInch = std::cos(lemlib::degToRad(heading)); // Y gained per inch driven
+	if (std::fabs(yPerInch) < 0.5)								// facing sideways: can't reach a Y
+		return {};
+	const float inches = (y - chassis.getPose().y) / yPerInch;
+	return driveStraight(inches, timeoutMs, maxSpeed, heading);
+}
+
 // Boomerang: curve to (x, y) and arrive facing `heading`. Blocks until done.
 // Uses LemLib's moveToPose, so it runs on the lateral + angular (turn) PIDs.
 //   forwards  false = drive the curve backwards (back of the robot leads)
@@ -556,7 +569,7 @@ void autograb_auton()
 			if (mm <= GRAB_MM)
 			{
 				pros::delay(70);
-				claw.move(85);
+				claw.move(100);
 				grabArmedAuton = false; // one grab per object
 			}
 		}
@@ -654,38 +667,67 @@ void slideDown(int ms)
 }
 void Load()
 {
-	turnTo(178, TURN_TIMEOUT, 64);
-	pros::delay(250);
+	turnTo(177, TURN_TIMEOUT, 64);
 	aug_auton = true;
 	slideDown(1000);
-
 	creepToObject(40);
 	pros::delay(500);
-	driveBackward(14, 1500, 127);
+	driveToY(23, 177, 1500, 127); // back up to Y = 32, wherever the creep stopped
 }
 
 void scorefromloader(int absolute_height, int absolute_drop, int max_speed)
 {
+	Load();
+	slide.move_absolute(200, 600);
+	turnTo(327, TURN_TIMEOUT, 64);
+	slide.move_absolute(absolute_height, 600);
+	driveStraight(25, 2000, max_speed);
+	slide.move_absolute(absolute_drop, 200);
+	pros::delay(400);
+	releaseClaw();
+	driveBackward(2, 1500, 127);
+	turnTo(327, TURN_TIMEOUT, 64);
+	driveBackward(22, 1500, 127);
+}
+void scorepin(int absolute_height, int absolute_drop, int max_speed)
+{
+	Load();
+	slide.move_absolute(200, 600);
+	turnTo(90, TURN_TIMEOUT, 64);
+	driveStraight(10, 1500, max_speed);
+	driveBackward(10, 1500, max_speed);
+	turnTo(345, TURN_TIMEOUT, 64);
+	slide.move_absolute(absolute_height, 600);
+	driveStraight(25, 2000, max_speed);
+	slide.move_absolute(absolute_drop, 200);
+	pros::delay(400);
+	releaseClaw();
+	driveBackward(2, 1500, 127);
+	turnTo(327, TURN_TIMEOUT, 64);
+	driveBackward(24, 1500, 127);
+}
+/*void scorefromloader(int absolute_height, int absolute_drop, int max_speed)
+{
 	bool pin = false;
 	Load();
-	if ((absolute_height == 400) && (absolute_drop == 100) && (max_speed == 127)){
+	if ((absolute_height == 400) && (absolute_drop == 100) && (max_speed == 127))
+	{
 		pin = true;
+		slide.move_absolute(200, 600);
 		turnTo(90, TURN_TIMEOUT, 64);
 		driveStraight(12, 1500, 127);
-		pros::delay(250);
 		driveBackward(12, 1500, 127);
 	}
-	turnTo(pin ? 345 : 330, TURN_TIMEOUT, 64);
-	turnTo(pin ? 345 : 330, 250, 64);
+	turnTo(pin ? 345 : 327, TURN_TIMEOUT, 64);
 	slide.move_absolute(absolute_height, 600);
-	driveStraight(pin ? 20 : 25, 2000, max_speed);
+	driveStraight(pin ? 25 : 25, 2000, max_speed);
 	pros::delay(250);
 	slide.move_absolute(absolute_drop, 200);
 	pros::delay(250);
 	releaseClaw();
 	driveBackward(2, 1500, 127);
 	driveBackward(22, 1500, 127);
-}
+}*/
 void autonomous()
 {
 	aug = false;
@@ -701,7 +743,7 @@ void autonomous()
 	driveStraight(17, 1200, 127);
 	// ---- Score the preload
 	turnTo(90, TURN_TIMEOUT, 64);
-	driveStraight(19, 1200, 127); // backs in at heading 60 to score
+	driveStraight(20, 1200, 127); // backs in at heading 60 to score
 	slide.move_absolute(100, 600);
 	pros::delay(250);
 	releaseClaw();
@@ -717,7 +759,7 @@ void autonomous()
 	slide.move_absolute(900, 200);
 	driveStraight(3, 1000, 30);
 	turnTo(180, TURN_TIMEOUT, 64);
-	driveStraight(22, 1100, 127);
+	driveStraight(21, 1100, 127);
 	slide.move_absolute(300, 600);
 	// driveTo(24, 31, 2250, true);
 	pros::delay(250);
@@ -727,42 +769,38 @@ void autonomous()
 	slideDown(500);
 	aug_auton = true;
 	turnTo(132, TURN_TIMEOUT, 64);
-	driveStraight(22.5, 1500, 85);
+	driveStraight(22.5, 1500, 127);
 	slideDown(500);
-	driveStraight(14, 1000, 30);
+	driveStraight(13, 1000, 30);
 
 	slide.move_absolute(1400, 600);
 	// turnTo(260, 1000);
-	turnTo(270, TURN_TIMEOUT, 80);
-	driveStraight(26, 1500, 60);
-	slide.move_absolute(600, 300);
-	pros::delay(250);
+	turnTo(270, TURN_TIMEOUT, 64);
+	driveStraight(23, 1500, 127);
+	slide.move_absolute(500, 300);
 	releaseClaw();
-	driveBackward(36, 1500, 127);
+	driveBackward(32, 1500, 127);
 
-	turnTo(270, 200, 64);
 	Load();
 
-	turnTo(267, TURN_TIMEOUT, 64);
+	turnTo(270, TURN_TIMEOUT, 64);
 	slide.move_absolute(1850, 600); // moved up: lifts during both drives
-	driveStraight(36, 2500, 40);
-	pros::delay(250);
+	driveStraight(36, 2500, 55);
 	slide.move_absolute(800, 200);
-	pros::delay(500);
+	pros::delay(200);
 	releaseClaw();
-	pros::delay(100);
-	driveBackward(36, 1500, 127);
+	driveBackward(32, 1500, 127);
 
-	scorefromloader(400, 100, 127);
+	scorepin(400, 100, 127);
 	releaseClaw();
 	scorefromloader(800, 200, 120);
 	scorefromloader(1300, 400, 80);
 	scorefromloader(1800, 800, 50);
 
-	turnTo(178, TURN_TIMEOUT, 64);
-	driveBackward(48, 1500, 127);
+	turnTo(180, TURN_TIMEOUT, 64);
+	driveBackward(50, 1500, 127);
 	turnTo(270, TURN_TIMEOUT, 64);
-	driveBackward(10, 500, 127);
+	driveBackward(5, 500, 127);
 	toggle.move(127);
 	pros::delay(500);
 	toggle.move(0);
