@@ -667,26 +667,26 @@ void slideDown(int ms)
 }
 void Load()
 {
-	turnTo(177, TURN_TIMEOUT, 64);
+	turnTo(180, TURN_TIMEOUT, 64);
 	aug_auton = true;
 	slideDown(1000);
 	creepToObject(40);
-	pros::delay(500);
-	driveToY(23, 177, 1500, 127); // back up to Y = 32, wherever the creep stopped
+	pros::delay(250);
+	driveToY(23, 180, 1500, 127); // back up to Y = 23, wherever the creep stopped
 }
 
 void scorefromloader(int absolute_height, int absolute_drop, int max_speed)
 {
 	Load();
 	slide.move_absolute(200, 600);
-	turnTo(327, TURN_TIMEOUT, 64);
+	turnTo(333, TURN_TIMEOUT, 64);
 	slide.move_absolute(absolute_height, 600);
-	driveStraight(25, 2000, max_speed);
+	driveStraight(26, 2000, max_speed);
 	slide.move_absolute(absolute_drop, 200);
-	pros::delay(400);
+	pros::delay(250);
 	releaseClaw();
 	driveBackward(2, 1500, 127);
-	turnTo(327, TURN_TIMEOUT, 64);
+	turnTo(333, TURN_TIMEOUT, 64);
 	driveBackward(22, 1500, 127);
 }
 void scorepin(int absolute_height, int absolute_drop, int max_speed)
@@ -696,14 +696,14 @@ void scorepin(int absolute_height, int absolute_drop, int max_speed)
 	turnTo(90, TURN_TIMEOUT, 64);
 	driveStraight(10, 1500, max_speed);
 	driveBackward(10, 1500, max_speed);
-	turnTo(345, TURN_TIMEOUT, 64);
+	turnTo(350, TURN_TIMEOUT, 64);
 	slide.move_absolute(absolute_height, 600);
-	driveStraight(25, 2000, max_speed);
-	slide.move_absolute(absolute_drop, 200);
-	pros::delay(400);
+	driveStraight(26, 2000, max_speed);
+	slide.move_absolute(absolute_drop, 300);
+	pros::delay(250);
 	releaseClaw();
 	driveBackward(2, 1500, 127);
-	turnTo(327, TURN_TIMEOUT, 64);
+	turnTo(350, TURN_TIMEOUT, 64);
 	driveBackward(24, 1500, 127);
 }
 /*void scorefromloader(int absolute_height, int absolute_drop, int max_speed)
@@ -902,7 +902,7 @@ void opcontrol()
 		}
 		else if (master.get_digital(DIGITAL_DOWN))
 		{
-			slide.move(-127);
+			slide.move(-75);
 			slideAuto = false;
 			slideHoming = false;
 		}
@@ -924,7 +924,7 @@ void opcontrol()
 		// ---- L2: drive the slide down until it hits the bottom, then call that 0
 		if (master.get_digital_new_press(DIGITAL_L2))
 		{
-			slide.move(-85);
+			slide.move(-75);
 			slideAuto = true; // stops the "hold" line above from cancelling it
 			slideHoming = true;
 			homeStart = pros::millis();
